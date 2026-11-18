@@ -1,0 +1,96 @@
+;;;; Regenerates mlton-check/{vdp,iaf,iafrefr}.sml and
+;;;; mlton-check/{vdp,iaf,iafrefr}_machine.sml from the current salt
+;;;; codegen.scm/machine.scm. Run from the repo root:
+;;;;
+;;;;   /home/igr/bin/chicken6/bin/csi -s mlton-check/generate_models.scm
+;;;;
+;;;; then rebuild+run the harness per mlton-check/README.md. Not part of
+;;;; the salt egg or the tests/run.scm suite -- a standalone reproduction
+;;;; script for the numeric validation described in
+;;;; hybrid-machine-ir-plan.md section 9.
+
+(import scheme scheme.base (chicken base) (chicken pathname) salt)
+
+(define (gen name model)
+  (let* ((elab (elaborate model))
+         (sim (simcreate elab))
+         (sml-path (string-append "mlton-check/" (symbol->string name) ".sml"))
+         (machine-path (string-append "mlton-check/" (symbol->string name) "_machine.sml")))
+    (let ((p (open-output-file sml-path)))
+      (codegen-ODE/ML name sim out: p libs: '() solver: 'rkdp)
+      (close-output-port p))
+    (let ((p (open-output-file machine-path)))
+      (codegen-ODE/MachineSML name sim out: p)
+      (close-output-port p))
+    (print "generated " sml-path " and " machine-path)))
+
+;; Van der Pol oscillator (CONT)
+(define vdp
+  (parse
+   `(
+     (define x = unknown -0.25)
+     (define y = unknown 1.0)
+     ((der(x)) = (1 - y ^ 2) * x - y )
+     ((der(y)) = x)
+     )
+   ))
+
+;; Leaky integrate-and-fire neuron (EVENT)
+(define iaf
+  (parse
+   `(
+     (define Isyn = parameter 20.0)
+     (define gL   = parameter 0.2)
+     (define vL   = parameter -70.0)
+     (define C    = parameter 1.0)
+     (define theta  = parameter 25.0)
+     (define vreset = parameter -65.0)
+
+     (define v = unknown vreset)
+
+     ((der(v)) = ( ((- gL) * (v - vL)) + Isyn) / C)
+
+     (event (v - theta)
+            ((v := vreset))
+            )
+     )
+   ))
+
+;; Leaky integrate-and-fire neuron with refractory period (REGIME)
+(define iafrefr
+  (parse
+   `(
+     (define Isyn = parameter 20.0)
+     (define gL   = parameter 0.2)
+     (define vL   = parameter -70.0)
+     (define C    = parameter 1.0)
+     (define theta  = parameter 25.0)
+     (define vreset = parameter -65.0)
+     (define trefractory = parameter (dim Time) 5.0 * ms)
+
+     (define v = unknown vreset)
+     (define trefr = discrete (dim Time) 0.0 * ms)
+
+     (structural-event subthreshold
+      (
+       ((der(v)) = ( ((- gL) * (v - vL)) + Isyn) / C)
+       )
+      (refractory (v - theta)
+       (
+        (v := vreset)
+        (trefr := t + trefractory)
+        )
+       ))
+
+      (structural-event refractory
+        (
+         ((der(v)) = 0.0)
+        )
+        (subthreshold (t - trefr) ())
+        )
+     )
+   ))
+
+(gen 'vdp vdp)
+(gen 'iaf iaf)
+(gen 'iafrefr iafrefr)

@@ -17,7 +17,7 @@
 
  ; A list of eggs salt depends on.
 
- (needs make mathh lalr datatype matchable datatype unitconv fmt)
+ (needs make mathh lalr datatype matchable datatype unitconv fmt wl-pprint)
 
  (author "Ivan Raikov")
 

@@ -3,7 +3,7 @@
 ((synopsis "Hybrid dynamical systems modeling.")
  (license "GPL-3")
  (category data)
- (dependencies datatype matchable make mathh lalr datatype unitconv fmt)
+ (dependencies datatype matchable make mathh lalr datatype unitconv fmt wl-pprint)
  (test-dependencies test)
  (author "Ivan Raikov")
  (components
@@ -22,7 +22,9 @@
          "sml-lib/rk/crk.mlb"
          "sml-lib/rk/crklib.c"
          "sml-lib/rk/crk_common.h"
-         
+         "sml-lib/rk/crk_crunch_helpers.h"
+         "sml-lib/rk/crk_crunch_helpers.c"
+
          "sml-lib/dynamics/dynamics.sig"
          "sml-lib/dynamics/dynamics.sml"
          "sml-lib/dynamics/dynamics.mlb"
