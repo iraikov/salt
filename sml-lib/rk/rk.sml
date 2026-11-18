@@ -203,7 +203,9 @@ fun gen_ks (der_fn, h, (tn,yn), cl, al, ts1, ts2, ts3) =
       fun gen_ks0 (ks,[],[],[],[],_) = List.rev ks
         | gen_ks0 (ks,(c::cs),(a::ar),(t1::ts1),(t2::ts2),ts3) =
           let
-	      val yn1 = if (List.null ks) then yn else sum (yn, k_sum (h,a,ks,ts3), t1)
+	      (* ks holds the stages newest first; row a of the Butcher
+	         matrix is in stage order, so k_sum receives them reversed *)
+	      val yn1 = if (List.null ks) then yn else sum (yn, k_sum (h,a,List.rev ks,ts3), t1)
               val k1  = fder (tn,c,h,yn1,t2)
           in
               gen_ks0 (k1::ks, cs, ar, ts1, ts2, ts3)
