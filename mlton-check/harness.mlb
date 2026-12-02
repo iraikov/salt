@@ -1,5 +1,5 @@
 (* Numeric validation harness .mlb: compiles the real dynamics.sml
-   driver alongside all three machine->SML-generated <name>_integral
+   driver alongside all three scheduler->SML-generated <name>_integral
    functions (Chunk 3/4 of hybrid-machine-ir-plan.md, Phase 1) and one
    comparison program per model shape (CONT/EVENT/REGIME). Self-contained
    -- uses explicit relative paths and -mlb-path-var overrides for the
@@ -43,20 +43,20 @@ local
 in
         structure VdpModel = Model
 end
-vdp_machine.sml
+vdp_scheduler.sml
 
 local
         iaf.sml
 in
         structure IafModel = Model
 end
-iaf_machine.sml
+iaf_scheduler.sml
 
 local
         iafrefr.sml
 in
         structure IafrefrModel = Model
 end
-iafrefr_machine.sml
+iafrefr_scheduler.sml
 
 harness.sml

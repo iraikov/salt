@@ -1,5 +1,5 @@
 ;;;; regenerate.scm -- regenerates dynamics.sml's `integral` function
-;;;; from machine.scm's IR and writes the result to
+;;;; from step-scheduler.scm's IR and writes the result to
 ;;;; sml-lib/dynamics/integral.generated.sml for review. Standalone
 ;;;; (like mlton-check/generate_models.scm) -- not part of tests/run.scm
 ;;;; or any build step. Run from the repo root:
@@ -17,10 +17,10 @@
 
 (define out-path "sml-lib/dynamics/integral.generated.sml")
 
-(let* ((regime-m (make-phase-cycle-machine has-regime?: #t))
-       (event-m  (make-phase-cycle-machine has-regime?: #f))
-       (flat-m   (make-flat-step-machine))
-       (doc (machine->SML-combined (list regime-m event-m flat-m))))
+(let* ((regime-m (make-phase-cycle-scheduler has-regime?: #t))
+       (event-m  (make-phase-cycle-scheduler has-regime?: #f))
+       (flat-m   (make-flat-step-scheduler))
+       (doc (scheduler->SML-combined (list regime-m event-m flat-m))))
   (let ((p (open-output-file out-path)))
     (wl:pretty 1.0 80 p doc)
     (close-output-port p))

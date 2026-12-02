@@ -1,5 +1,5 @@
 ;;;; crunch-shim.scm -- generates the small, per-model, plain C shim
-;;;; that machine->Crunch's adapt-step! and detect-events primitives
+;;;; that scheduler->Crunch's adapt-step! and detect-events primitives
 ;;;; call into. Plain C, not CRUNCH-compiled: crk_crunch_scheduler.c's
 ;;;; Brent's-method refinement and the RK stepper both need a raw C
 ;;;; function pointer to this specific model's own RHS/condition
@@ -27,9 +27,9 @@
 
 ;; True if the value v is a bare V:Var with the given name -- used to
 ;; recognize the vestigial "h2"/"hstep" adapt-step! output, which
-;; machine.scm's own two constructors bind but never read downstream
-;; (confirmed directly against both make-flat-step-machine and
-;; make-phase-cycle-machine).
+;; step-scheduler.scm's own two constructors bind but never read downstream
+;; (confirmed directly against both make-flat-step-scheduler and
+;; make-phase-cycle-scheduler).
 
 ;; The C type this project's rk stepper needs for a model's own RHS
 ;; function pointer, matching sml-lib/rk/crklib.c's Dormand_Prince_5_4.
@@ -115,7 +115,7 @@
      "                        " nm "_scratch->t9, " nm "_scratch->t10, " nm "_scratch->t11, " nm "_scratch->t12);\n"
      "    crk_cst_t next = crk_controller(" nm "_scratch->err, " (number->string n) ", maxstep, prev);\n"
      "    if (next.accepted) {\n"
-     "      cst[0] = next.h; cst[1] = next.cst; cst[2] = next.r; cst[3] = next.tevent;\n"
+     "      cst[0] = next.h; cst[1] = next.cst; cst[2] = next.r; cst[3] = next.tevent; cst[4] = h_try;\n"
      "      return " nm "_scratch;\n"
      "    }\n"
      "    h_try = next.h;\n"

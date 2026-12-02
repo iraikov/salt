@@ -39,23 +39,23 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
         end
          | RootStep (hs) => (case hs of
             (h::hs2) => let
-                val (x2, cx2) = csum (x, cx, h)
+                val (y2, hu, cst2, w) = fstepper (
+                 d,
+                 r,
+                 ext,
+                 extev,
+                 h,
+                 x,
+                 y,
+                 ynext,
+                 cst
+                )
             in
                 let
-                    val (y2, hstep, cst2, w) = fstepper (
-                     d,
-                     r,
-                     ext,
-                     extev,
-                     h,
-                     x,
-                     y,
-                     ynext,
-                     cst
-                    )
+                    val (x2, cx2) = csum (x, cx, hu)
                 in
                     let
-                        val yi = finterp (h, w, x, y) 1.0
+                        val yi = finterp (hu, w, x, y) 1.0
                     in
                         let
                             val e2 = fixthr (fcond (
@@ -70,7 +70,7 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                             ))
                         in
                             (case frootval (
-                             h,
+                             hu,
                              w,
                              x,
                              cx,
@@ -100,7 +100,7 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                                  yrsp,
                                  e,
                                  cst,
-                                 RootFound (i, (h::hs2))
+                                 RootFound (i, (hu::hs2))
                                 )
                                  | SOME (Far i,e_x,e_cx,e_theta,e_y) => RegimeState (
                                  x2,
@@ -119,7 +119,7 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                                 )
                                  | SOME (Mid i,e_x,e_cx,e_theta,e_y) => (if ((signal_gt(x2,e_x)))
                                     then let
-                                        val hpp = (signal_mul(e_theta,h))
+                                        val hpp = (signal_mul(e_theta,hu))
                                     in
                                         let
                                             val ypp = y2
@@ -155,7 +155,10 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                                                      cst2,
                                                      RootFound (
                                                       i,
-                                                      subtract_h (hpp, (h::hs2))
+                                                      subtract_h (
+                                                       hpp,
+                                                       (hu::hs2)
+                                                      )
                                                      )
                                                     )
                                                 end
@@ -245,20 +248,20 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
             val hev = (signal_mul(0.5,float_eps))
         in
             let
-                val (x2, cx2) = csum (x, cx, hev)
+                val (y2, hu, _, w) = fstepper (
+                 d,
+                 r,
+                 ext,
+                 extev,
+                 hev,
+                 x,
+                 y,
+                 ynext,
+                 cst
+                )
             in
                 let
-                    val (y2, _, _, w) = fstepper (
-                     d,
-                     r,
-                     ext,
-                     extev,
-                     hev,
-                     x,
-                     y,
-                     ynext,
-                     cst
-                    )
+                    val (x2, cx2) = csum (x, cx, hu)
                 in
                     let
                         val e2 = fixthr (fcond (
@@ -273,7 +276,7 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                         ))
                     in
                         (case frootval (
-                         hev,
+                         hu,
                          w,
                          x,
                          cx,
@@ -303,7 +306,7 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                              yrsp,
                              e,
                              cst,
-                             RootFound (i, subtract_h (hev, hs))
+                             RootFound (i, subtract_h (hu, hs))
                             )
                              | SOME (Far i,e_x,e_cx,e_theta,e_y) => (if ((null hs))
                                 then RegimeState (
@@ -334,11 +337,11 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                                  yrsp,
                                  e,
                                  cst,
-                                 RootFound (i, subtract_h (hev, hs))
+                                 RootFound (i, subtract_h (hu, hs))
                                 ))
                              | SOME (Mid i,e_x,e_cx,e_theta,e_y) => (if ((signal_gt(x2,e_x)))
                                 then let
-                                    val hpp = (signal_mul(e_theta,hev))
+                                    val hpp = (signal_mul(e_theta,hu))
                                 in
                                     let
                                         val ypp = y2
@@ -426,7 +429,7 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                                      yrsp,
                                      e,
                                      cst,
-                                     RootFound (i, subtract_h (hev, hs))
+                                     RootFound (i, subtract_h (hu, hs))
                                     )))
                              | NONE => (if ((null hs))
                                 then RegimeState (
@@ -457,7 +460,7 @@ fun iafrefr_integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcon
                                  yrsp,
                                  e,
                                  cst,
-                                 RootStep (subtract_h (hev, hs))
+                                 RootStep (subtract_h (hu, hs))
                                 )))
                     end
                 end

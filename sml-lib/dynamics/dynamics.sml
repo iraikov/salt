@@ -392,16 +392,17 @@ fun adaptive_regime_stepper stepper =
         if Int.<(iter,maxiter)
         then
             (let
-                val (ys',err,w) = stepper (d,r,ext,extev,h,getOpt(!reltol,1.0),getOpt(!abstol,1.0),x,ys,yout)
+                val (ys',err,w) = stepper (d,r,ext,extev,h,getOpt(!abstol,1.0),getOpt(!reltol,1.0),x,ys,yout)
             in
                 case !abstol of
                     SOME tolv =>
                     let
                         val cst' = controller (tolv, getOpt(!reltol,1.0)) (h,ys',w,err,cst)
                     in
+                        (* on acceptance, return the step size actually used *)
                         case cst' of
-                            Right {h=h',...} =>
-                            (ys',h',cst',w)
+                            Right _ =>
+                            (ys',h,cst',w)
                           | Left {h=h',...}  =>
                             f (Int.+(iter,1)) (d,r,ext,extev,h',x,ys,yout,cst')
                     end
@@ -426,9 +427,10 @@ fun adaptive_stepper stepper =
                         let
                             val cst' = controller (tolv, getOpt(!reltol,1.0)) (h,ys',w,err,cst)
                         in
+                            (* on acceptance, return the step size actually used *)
                             case cst' of
-                                Right {h=h',...} =>
-                                (ys',h',cst',w)
+                                Right _ =>
+                                (ys',h,cst',w)
                               | Left {h=h',...}  =>
                                 f (Int.+(iter,1)) (ext,extev,h',x,ys,yout,cst')
                         end
@@ -570,23 +572,23 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
         end
          | RootStep (hs) => (case hs of
             (h::hs2) => let
-                val (x2, cx2) = csum (x, cx, h)
+                val (y2, hu, cst2, w) = fstepper (
+                 d,
+                 r,
+                 ext,
+                 extev,
+                 h,
+                 x,
+                 y,
+                 ynext,
+                 cst
+                )
             in
                 let
-                    val (y2, hstep, cst2, w) = fstepper (
-                     d,
-                     r,
-                     ext,
-                     extev,
-                     h,
-                     x,
-                     y,
-                     ynext,
-                     cst
-                    )
+                    val (x2, cx2) = csum (x, cx, hu)
                 in
                     let
-                        val yi = finterp (h, w, x, y) 1.0
+                        val yi = finterp (hu, w, x, y) 1.0
                     in
                         let
                             val e2 = fixthr (fcond (
@@ -601,7 +603,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                             ))
                         in
                             (case frootval (
-                             h,
+                             hu,
                              w,
                              x,
                              cx,
@@ -631,7 +633,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                  yrsp,
                                  e,
                                  cst,
-                                 RootFound (i, (h::hs2))
+                                 RootFound (i, (hu::hs2))
                                 )
                                  | SOME (Far i,e_x,e_cx,e_theta,e_y) => RegimeState (
                                  x2,
@@ -650,7 +652,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                 )
                                  | SOME (Mid i,e_x,e_cx,e_theta,e_y) => (if ((signal_gt(x2,e_x)))
                                     then let
-                                        val hpp = (signal_mul(e_theta,h))
+                                        val hpp = (signal_mul(e_theta,hu))
                                     in
                                         let
                                             val ypp = y2
@@ -686,7 +688,10 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                                      cst2,
                                                      RootFound (
                                                       i,
-                                                      subtract_h (hpp, (h::hs2))
+                                                      subtract_h (
+                                                       hpp,
+                                                       (hu::hs2)
+                                                      )
                                                      )
                                                     )
                                                 end
@@ -776,20 +781,20 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
             val hev = (signal_mul(0.5,float_eps))
         in
             let
-                val (x2, cx2) = csum (x, cx, hev)
+                val (y2, hu, _, w) = fstepper (
+                 d,
+                 r,
+                 ext,
+                 extev,
+                 hev,
+                 x,
+                 y,
+                 ynext,
+                 cst
+                )
             in
                 let
-                    val (y2, _, _, w) = fstepper (
-                     d,
-                     r,
-                     ext,
-                     extev,
-                     hev,
-                     x,
-                     y,
-                     ynext,
-                     cst
-                    )
+                    val (x2, cx2) = csum (x, cx, hu)
                 in
                     let
                         val e2 = fixthr (fcond (
@@ -804,7 +809,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                         ))
                     in
                         (case frootval (
-                         hev,
+                         hu,
                          w,
                          x,
                          cx,
@@ -834,7 +839,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                              yrsp,
                              e,
                              cst,
-                             RootFound (i, subtract_h (hev, hs))
+                             RootFound (i, subtract_h (hu, hs))
                             )
                              | SOME (Far i,e_x,e_cx,e_theta,e_y) => (if ((null hs))
                                 then RegimeState (
@@ -865,11 +870,11 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                  yrsp,
                                  e,
                                  cst,
-                                 RootFound (i, subtract_h (hev, hs))
+                                 RootFound (i, subtract_h (hu, hs))
                                 ))
                              | SOME (Mid i,e_x,e_cx,e_theta,e_y) => (if ((signal_gt(x2,e_x)))
                                 then let
-                                    val hpp = (signal_mul(e_theta,hev))
+                                    val hpp = (signal_mul(e_theta,hu))
                                 in
                                     let
                                         val ypp = y2
@@ -957,7 +962,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                      yrsp,
                                      e,
                                      cst,
-                                     RootFound (i, subtract_h (hev, hs))
+                                     RootFound (i, subtract_h (hu, hs))
                                     )))
                              | NONE => (if ((null hs))
                                 then RegimeState (
@@ -988,7 +993,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                  yrsp,
                                  e,
                                  cst,
-                                 RootStep (subtract_h (hev, hs))
+                                 RootStep (subtract_h (hu, hs))
                                 )))
                     end
                 end
@@ -1034,21 +1039,21 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
         end
          | RootStep (hs) => (case hs of
             (h::hs2) => let
-                val (x2, cx2) = csum (x, cx, h)
+                val (y2, hu, cst2, w) = fstepper (
+                 ext,
+                 extev,
+                 h,
+                 x,
+                 y,
+                 ynext,
+                 cst
+                )
             in
                 let
-                    val (y2, hstep, cst2, w) = fstepper (
-                     ext,
-                     extev,
-                     h,
-                     x,
-                     y,
-                     ynext,
-                     cst
-                    )
+                    val (x2, cx2) = csum (x, cx, hu)
                 in
                     let
-                        val yi = finterp (h, w, x, y) 1.0
+                        val yi = finterp (hu, w, x, y) 1.0
                     in
                         let
                             val e2 = fixthr (fcond (
@@ -1061,7 +1066,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                             ))
                         in
                             (case frootval (
-                             h,
+                             hu,
                              w,
                              x,
                              cx,
@@ -1087,7 +1092,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                  yrsp,
                                  e,
                                  cst,
-                                 RootFound (i, (h::hs2))
+                                 RootFound (i, (hu::hs2))
                                 )
                                  | SOME (Far i,e_x,e_cx,e_theta,e_y) => EventState (
                                  x2,
@@ -1103,7 +1108,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                  RootFound (i, hs2)
                                 )
                                  | SOME (Mid i,e_x,e_cx,e_theta,e_y) => let
-                                    val hpp = (signal_mul(e_theta,h))
+                                    val hpp = (signal_mul(e_theta,hu))
                                 in
                                     let
                                         val ypp = y2
@@ -1135,7 +1140,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                                  cst2,
                                                  RootFound (
                                                   i,
-                                                  subtract_h (hpp, (h::hs2))
+                                                  subtract_h (hpp, (hu::hs2))
                                                  )
                                                 )
                                             end
@@ -1199,24 +1204,24 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
             val hev = (signal_mul(0.5,float_eps))
         in
             let
-                val (x2, cx2) = csum (x, cx, hev)
+                val (y2, hu, _, w) = fstepper (
+                 ext,
+                 extev,
+                 hev,
+                 x,
+                 y,
+                 ynext,
+                 cst
+                )
             in
                 let
-                    val (y2, _, _, w) = fstepper (
-                     ext,
-                     extev,
-                     hev,
-                     x,
-                     y,
-                     ynext,
-                     cst
-                    )
+                    val (x2, cx2) = csum (x, cx, hu)
                 in
                     let
                         val e2 = fixthr (fcond (x2, y2, e, ext, extev, enext))
                     in
                         (case frootval (
-                         hev,
+                         hu,
                          w,
                          x,
                          cx,
@@ -1242,7 +1247,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                              yrsp,
                              e,
                              cst,
-                             RootFound (i, subtract_h (hev, hs))
+                             RootFound (i, subtract_h (hu, hs))
                             )
                              | SOME (Far i,e_x,e_cx,e_theta,e_y) => (if ((null hs))
                                 then EventState (
@@ -1269,10 +1274,10 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                  yrsp,
                                  e,
                                  cst,
-                                 RootFound (i, subtract_h (hev, hs))
+                                 RootFound (i, subtract_h (hu, hs))
                                 ))
                              | SOME (Mid i,e_x,e_cx,e_theta,e_y) => let
-                                val hpp = (signal_mul(e_theta,hev))
+                                val hpp = (signal_mul(e_theta,hu))
                             in
                                 let
                                     val ypp = y2
@@ -1350,7 +1355,7 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
                                  yrsp,
                                  e,
                                  cst,
-                                 RootStep (subtract_h (hev, hs))
+                                 RootStep (subtract_h (hu, hs))
                                 )))
                     end
                 end
@@ -1366,18 +1371,10 @@ fun integral (RegimeStepper stepper, finterp, SOME (RegimeCondition fcond), fpos
           val h = controller_h cst
       in
           let
-              val (x2, cx2) = csum (x, cx, h)
+              val (y2, hu, cst2, w) = fstepper (ext, extev, h, x, y, ynext, cst)
           in
               let
-                  val (y2, h2, cst2, w) = fstepper (
-                   ext,
-                   extev,
-                   h,
-                   x,
-                   y,
-                   ynext,
-                   cst
-                  )
+                  val (x2, cx2) = csum (x, cx, hu)
               in
                   ContState (x2, cx2, y2, ext, extev, y, cst2)
               end

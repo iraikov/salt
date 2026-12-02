@@ -1,6 +1,6 @@
 ;;;; Regenerates mlton-check/{vdp,iaf,iafrefr}.sml and
-;;;; mlton-check/{vdp,iaf,iafrefr}_machine.sml from the current salt
-;;;; codegen.scm/machine.scm. Run from the repo root:
+;;;; mlton-check/{vdp,iaf,iafrefr}_scheduler.sml from the current salt
+;;;; codegen.scm/step-scheduler.scm. Run from the repo root:
 ;;;;
 ;;;;   /home/igr/bin/chicken6/bin/csi -s mlton-check/generate_models.scm
 ;;;;
@@ -15,14 +15,14 @@
   (let* ((elab (elaborate model))
          (sim (simcreate elab))
          (sml-path (string-append "mlton-check/" (symbol->string name) ".sml"))
-         (machine-path (string-append "mlton-check/" (symbol->string name) "_machine.sml")))
+         (scheduler-path (string-append "mlton-check/" (symbol->string name) "_scheduler.sml")))
     (let ((p (open-output-file sml-path)))
       (codegen-ODE/ML name sim out: p libs: '() solver: 'rkdp)
       (close-output-port p))
-    (let ((p (open-output-file machine-path)))
-      (codegen-ODE/MachineSML name sim out: p)
+    (let ((p (open-output-file scheduler-path)))
+      (codegen-ODE/SchedulerSML name sim out: p)
       (close-output-port p))
-    (print "generated " sml-path " and " machine-path)))
+    (print "generated " sml-path " and " scheduler-path)))
 
 ;; Van der Pol oscillator (CONT)
 (define vdp

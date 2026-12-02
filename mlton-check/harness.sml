@@ -1,5 +1,5 @@
 (* Numeric validation harness: runs each model shape's real dynamics.sml
-   driver (Dynamics.integral) and the corresponding machine->SML-generated
+   driver (Dynamics.integral) and the corresponding scheduler->SML-generated
    driver on independent copies of the same initial state, then compares
    the final states numerically. See hybrid-machine-ir-plan.md Phase 1.
    maxAbsDiff/showArr/report/iterate come from harness_utils.sml. *)

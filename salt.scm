@@ -66,14 +66,17 @@
          binding binding? B:Val
          stmt stmt? E:Ife E:Let E:Begin E:Set E:Ret E:Noop
 
-         machine machine? mstep mstep? mphase mphase? mroot mroot?
-         M:Machine M:Phase M:Trans M:Act M:Case M:If M:Let M:MatchRoot
-         M:RootBefore M:RootFound M:RootAfter M:RootStep
-         make-flat-step-machine make-phase-cycle-machine
-         machine->SML machine->SML-clause machine->SML-combined
-         codegen-ODE/MachineSML value-none?
-         value->Crunch2 mroot->Crunch root-tag->Crunch crunch-maxiter
-         mstep->Crunch mact->Crunch mtrans->Crunch flat-step->Crunch
+         step-scheduler step-scheduler? schedule-stmt schedule-stmt?
+         schedule-phase schedule-phase? schedule-root schedule-root?
+         schedule-value schedule-value? schedule-binding schedule-binding?
+         S:Scheduler S:Phase S:Trans S:Act S:Case S:If S:Let S:MatchRoot
+         S:RootBefore S:RootFound S:RootAfter S:RootStep
+         SV:C SV:Var SV:Op SB:Val
+         make-flat-step-scheduler make-phase-cycle-scheduler
+         scheduler->SML scheduler->SML-clause scheduler->SML-combined
+         codegen-ODE/SchedulerSML value-none? schedule-value->value
+         value->Crunch2 schedule-root->Crunch root-tag->Crunch crunch-maxiter
+         schedule-stmt->Crunch schedule-act->Crunch schedule-trans->Crunch flat-step->Crunch
 
          codegen-ODE/Crunch name/Crunch binding->Crunch stmt->Crunch
          value->Crunch mathop->crunch crunch-elem-type crunch-type-sexpr
@@ -94,6 +97,7 @@
                 (only (chicken condition) print-error-message)
                 (chicken memory representation)
                 (prefix wl-pprint wl:)
+                ode-step-scheduler
 		)
 
 
@@ -101,7 +105,7 @@
 (include "parser.scm")
 (include "env.scm")
 (include "codegen.scm")
-(include "machine.scm")
+(include "step-scheduler-codegen.scm")
 (include "crunch.scm")
 (include "crunch-shim.scm")
 

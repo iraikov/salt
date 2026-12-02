@@ -1,0 +1,6 @@
+(* Probe for two dynamics.sml behaviours: time advance after an
+   internally retried step, and the tolerances a RegimeStepper sees. *)
+$(SML_LIB)/basis/basis.mlb
+$(SML_LIB)/basis/unsafe.mlb
+$(DYNAMICS_LIB)/dynamics.mlb
+defect_probe.sml

@@ -1,6 +1,6 @@
 (* Property-based tests validating dynamics.sml's event-localization
    MATH against closed-form event times, independent of
-   mlton-check/harness.sml's structural (machine->SML vs. dynamics.sml)
+   mlton-check/harness.sml's structural (scheduler->SML vs. dynamics.sml)
    comparison. Hand-constructs model_stepper/model_condition/
    model_response values directly against a trivial linear-drift RHS
    (dx/dt = a, integrated exactly in closed form -- no RK library, no
