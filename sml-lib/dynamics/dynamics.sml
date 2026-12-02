@@ -241,12 +241,13 @@ fun controller (abstol,reltol) (h,ys,yps,es,prev) =
   in
       if cerr > 1.0
       then
-          let (* step rejected *)
+          let (* step rejected: the retry is a fraction of the step just
+                 attempted, which may be shorter than the stored step size *)
               val cst_next  = safety * Math.pow(cerr, p0)
-              val ratio     = if h_prev > float_eps
+              val ratio     = if h > float_eps
                               then max(cst_next, fmin)
                               else min(cst_next, fmin)
-              val h_next    = max(min(ratio * h_prev, (!maxstep)), float_eps)
+              val h_next    = max(min(ratio * h, (!maxstep)), float_eps)
               val cerr_prev = cerr
 
               val _ = if controller_debug
@@ -442,88 +443,92 @@ fun adaptive_stepper stepper =
         f 0
     end
 
+(* Locates the earliest crossing over a step (shared by event_rootval and
+   regime_rootval).  condAt (x, y, eout) evaluates the conditions at
+   (x, y) into eout.  Brent's evaluations write into a scratch array owned
+   by this closure (allocated on first use, reused afterwards), never into
+   a buffer the caller still holds; a Mid winner's state is interpolated
+   once, after all crossings have been compared, since the interpolant
+   returns a shared buffer. *)
+fun rootval_core (finterp, condAt) =
+  let
+      val scratch = ref (Array.array (0, 0.0))
+      fun scratchFor e =
+        (if Array.length (!scratch) = Array.length e then ()
+         else scratch := Array.array (Array.length e, 0.0);
+         !scratch)
+  in
+      fn (h,w,x,cx,y,e,x',cx',y',e',excl) =>
+         case posdetect (x,e,x',e',excl) of
+             [] => NONE
+           | lst =>
+             let
+                 val res =
+                     foldl (fn((t,_,_),ax) =>
+                               (case t of
+                                    Near i => (* threshold crossing is at first time point *)
+                                    SOME (t, x, cx, 0.0, SOME y)
+                                  | Far i =>  (* threshold crossing is at second time point *)
+                                    (case ax of
+                                         NONE   => SOME (t, x', cx', 1.0, SOME y')
+                                       | SOME _ => ax)
+                                  | Mid i =>
+                                    (let
+                                        val finterp' = finterp (h,w,x,y)
+                                        val eout = scratchFor e
+                                        fun evtest (theta) =
+                                          let
+                                              val (e_x,_) = csum(x,cx,theta*h)
+                                          in
+                                              getindex(condAt (e_x, finterp' theta, eout), i)
+                                          end
+                                        val theta = FindRoot.brent float_eps evtest 0.0 1.0
+                                        val (xinterp, cxinterp) = csum(x,cx,theta*h)
+                                    in
+                                        case ax of
+                                            NONE => SOME (t, xinterp, cxinterp, theta, NONE)
+                                          | SOME (_,xinterp',_,_,_) =>
+                                            if xinterp < xinterp'
+                                            then SOME (t, xinterp, cxinterp, theta, NONE)
+                                            else ax
+                                    end)))
+                           NONE lst
+             in
+                 case res of
+                     NONE => NONE
+                   | SOME (t, xr, cxr, theta, SOME yr) => SOME (t, xr, cxr, theta, yr)
+                   | SOME (t, xr, cxr, theta, NONE) => SOME (t, xr, cxr, theta, finterp (h,w,x,y) theta)
+             end
+  end
+
+(* The condition's extra arguments change from call to call, so the shared
+   core reads them through a ref; the core and its scratch persist. *)
 fun regime_rootval (finterp,fcond) =
-  fn (h,w,x,cx,y,e,x',cx',y',e',ext,extev,d,r,enext,excl) =>
-     case posdetect (x,e,x',e',excl) of
-        [] => NONE
-      | lst =>
-        foldl (fn((t,_,_),ax) =>
-                  (case t of
-                       Near i => (* threshold crossing is at first time point *)
-                       SOME (t, x, cx, 0.0, y)
-                     | Far i =>  (* threshold crossing is at second time point *)
-                       (case ax of
-                            NONE   => SOME (t, x', cx', 1.0, y')
-                          | SOME _ => ax)
-                     | Mid i =>
-                       (let
-                           val finterp' = finterp (h,w,x,y)
-                           fun evtest (theta) =
-                             let
-                                 val (e_x,_) = csum(x,cx,theta*h)
-                                 val e_y = finterp' theta
-                                 val res = getindex(fcond(e_x,e_y,e,d,r,ext,extev,enext), i)
-                                 val _ = if debug
-                                         then Printf.printf `"RootStep.evtest: theta = "R
-                                                            `" x = "R `" e_x = "R `" e_y = "RA `" res = "R
-                                                            `"\n" $ theta x e_x e_y res
-                                         else ()
-                             in
-                                 res
-                             end
-                           val theta = FindRoot.brent float_eps evtest 0.0 1.0
-                           val (xinterp, cxinterp) = csum(x,cx,theta*h)
-                       in
-                           case ax of
-                               NONE => SOME (t, xinterp, cxinterp, theta, finterp' theta)
-                            |  SOME (_,xinterp',_,_,_) =>
-                               if xinterp < xinterp'
-                               then SOME (t, xinterp, cxinterp, theta, finterp' theta)
-                               else ax
-                       end)))
-              NONE lst
+  let
+      val empty = Array.array (0, 0.0)
+      val argsRef = ref (empty, empty, Array.array (0, false), empty, empty)
+      val c = rootval_core (finterp, fn (x', y', eout) =>
+                                       let val (e,d,r,ext,extev) = !argsRef
+                                       in fcond (x',y',e,d,r,ext,extev,eout) end)
+  in
+      fn (h,w,x,cx,y,e,x',cx',y',e',ext,extev,d,r,enext,excl) =>
+         (argsRef := (e,d,r,ext,extev);
+          c (h,w,x,cx,y,e,x',cx',y',e',excl))
+  end
 
 
 fun event_rootval (finterp,fcond) =
-  fn (h,w,x,cx,y,e,x',cx',y',e',ext,extev,enext,excl) =>
-     case posdetect (x,e,x',e',excl) of
-        [] => NONE
-      | lst =>
-        foldl (fn((t,_,_),ax) =>
-                  (case t of
-                       Near i => (* threshold crossing is at first time point *)
-                       SOME (t, x, cx, 0.0, y)
-                     | Far i =>  (* threshold crossing is at second time point *)
-                       (case ax of
-                            NONE   => SOME (t, x', cx', 1.0, y')
-                          | SOME _ => ax)
-                     | Mid i =>
-                       (let
-                           val finterp' = finterp (h,w,x,y)
-                           fun evtest (theta) =
-                             let
-                                 val (e_x,_) = csum(x,cx,theta*h)
-                                 val e_y = finterp' theta
-                                 val res = getindex(fcond(e_x,e_y,e,ext,extev,enext), i)
-                                 val _ = if debug
-                                         then Printf.printf `"RootStep.evtest: theta = "R
-                                                            `" x = "R `" e_x = "R `" e_y = "RA `" res = "R
-                                                            `"\n" $ theta x e_x e_y res
-                                         else ()
-                             in
-                                 res
-                             end
-                           val theta = FindRoot.brent float_eps evtest 0.0 1.0
-                           val (xinterp, cxinterp) = csum(x,cx,theta*h)
-                       in
-                           case ax of
-                               NONE => SOME (t, xinterp, cxinterp, theta, finterp' theta)
-                            |  SOME (_,xinterp',_,_,_) =>
-                               if xinterp < xinterp'
-                               then SOME (t, xinterp, cxinterp, theta, finterp' theta)
-                               else ax
-                       end)))
-              NONE lst
+  let
+      val empty = Array.array (0, 0.0)
+      val argsRef = ref (empty, empty, empty)
+      val c = rootval_core (finterp, fn (x', y', eout) =>
+                                       let val (e,ext,extev) = !argsRef
+                                       in fcond (x',y',e,ext,extev,eout) end)
+  in
+      fn (h,w,x,cx,y,e,x',cx',y',e',ext,extev,enext,excl) =>
+         (argsRef := (e,ext,extev);
+          c (h,w,x,cx,y,e,x',cx',y',e',excl))
+  end
 
 
 

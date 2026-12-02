@@ -147,9 +147,30 @@ fun test_fixthr () =
                  andalso Real.== (Array.sub (v', 2), 3.0))
      end)
 
+(* ---- controller ---- *)
+
+(* A rejected step is retried with a smaller step than the one attempted,
+   even when the controller's stored step size is larger (an owed
+   remainder after a crossing). *)
+fun test_controller () =
+    let
+        val prev = D.Right {h = 0.4, cst = 0.4, r = 0.0, tevent = Real.posInf}
+        val h = 0.001
+        val y = arr [0.0]
+        val expected = 0.9 * Math.pow (4.0, ~0.25) * h
+    in
+        case D.controller (1E~6, 1E~3) (h, y, [], arr [4.0], prev) of
+            D.Left {h = h', ...} =>
+            report ("controller: retry after rejection is shorter than the attempted step ("
+                    ^ Real.toString h' ^ ")",
+                    h' < h andalso Real.abs (h' - expected) <= 1E~18)
+          | D.Right _ => report ("controller: a scaled error of 4 is rejected", false)
+    end
+
 val () = test_thr2 ()
 val () = test_posdetect ()
 val () = test_fixthr ()
+val () = test_controller ()
 
 val () = print ("\n" ^ Int.toString (!total) ^ " cases, "
                 ^ Int.toString (!total - !failures) ^ " passed, "

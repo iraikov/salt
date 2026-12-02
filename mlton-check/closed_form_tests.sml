@@ -336,6 +336,62 @@ fun test_regime_phase_sweep () =
                  thetas
     end
 
+(* ================= Shared buffers in the root search ================= *)
+(* The runtime's interpolant (rk.sml's hinterp) returns the same buffer on
+   every call; sharedInterp does the same. *)
+
+val sharedBuf : real array = Array.array (1, 0.0)
+fun sharedInterp a (h: real, w: real array list, x: real, y: real array) =
+    fn (theta: real) => (Array.update (sharedBuf, 0, Array.sub (y, 0) + a * theta * h); sharedBuf)
+
+fun eventYOf (D.EventState (_, _, y, _, _, _, _, _, _, _, _)) = y
+fun eventEOf (D.EventState (_, _, _, e, _, _, _, _, _, _, _)) = e
+
+fun runEventState (f, s0, maxSteps) =
+    let fun loop (s, n) =
+            case eventRootOf s of
+                D.RootFound _ => SOME s
+              | _ => if n <= 0 then NONE else loop (f s, n - 1)
+    in loop (s0, maxSteps) end
+
+fun sharedIntegral (a, cond) =
+    D.integral (linearEventStepper a, sharedInterp a, SOME cond,
+                SOME (identityResponse ()), NONE, NONE, NONE)
+
+(* Two Mid crossings in one step, the earlier one at the higher index (so
+   it is located first): the located state must belong to the located
+   time (y = x, since y' = 1 from y = x = 0). *)
+fun test_two_mid_state () =
+    let
+        val f = sharedIntegral (1.0, twoLinearCond (ref (0.6 * h0), ref (0.4 * h0)))
+        val s0 = buildEventInitial (0.0, Array.fromList [~0.6 * h0, ~0.4 * h0])
+    in
+        case runEventState (f, s0, 10) of
+            SOME s =>
+            report ("shared buffers: two Mid crossings, located state matches located time: x = "
+                    ^ Real.toString (eventXOf s) ^ ", y = " ^ Real.toString (Array.sub (eventYOf s, 0)),
+                    closeEnough (Array.sub (eventYOf s, 0), eventXOf s)
+                    andalso closeEnough (eventXOf s, 0.4 * h0))
+          | NONE => report ("shared buffers: two Mid crossings: no event detected", false)
+    end
+
+(* A Near crossing at index 0 wins over a Mid crossing at index 1 that is
+   located first: the state keeps the end-of-step threshold values, so
+   e[1] = x0 + h0 - c1. *)
+fun test_near_after_mid_thresholds () =
+    let
+        val c1 = 0.4 * h0
+        val f = sharedIntegral (1.0, twoLinearCond (ref 0.0, ref c1))
+        val s0 = buildEventInitial (0.0, Array.fromList [0.0, ~c1])
+    in
+        case runEventState (f, s0, 10) of
+            SOME s =>
+            report ("shared buffers: Near after Mid keeps end-of-step thresholds: e[1] = "
+                    ^ Real.toString (Array.sub (eventEOf s, 1)) ^ ", expected " ^ Real.toString (h0 - c1),
+                    closeEnough (Array.sub (eventEOf s, 1), h0 - c1))
+          | NONE => report ("shared buffers: Near after Mid: no event detected", false)
+    end
+
 val () = test_ordinary_crossing ()
 val () = test_no_crossing ()
 val () = test_phase_sweep ()
@@ -343,6 +399,8 @@ val () = test_tangential ()
 val () = test_near_simultaneous ()
 val () = test_regime_ordinary_crossing ()
 val () = test_regime_phase_sweep ()
+val () = test_two_mid_state ()
+val () = test_near_after_mid_thresholds ()
 
 val () = print ("\n" ^ Int.toString (!total) ^ " cases, "
                 ^ Int.toString (!total - !failures) ^ " passed, "

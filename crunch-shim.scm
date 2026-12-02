@@ -113,7 +113,7 @@
      "                        " nm "_scratch->t1, " nm "_scratch->t2, " nm "_scratch->t3, " nm "_scratch->t4,\n"
      "                        " nm "_scratch->t5, " nm "_scratch->t6, " nm "_scratch->t7, " nm "_scratch->t8,\n"
      "                        " nm "_scratch->t9, " nm "_scratch->t10, " nm "_scratch->t11, " nm "_scratch->t12);\n"
-     "    crk_cst_t next = crk_controller(" nm "_scratch->err, " (number->string n) ", maxstep, prev);\n"
+     "    crk_cst_t next = crk_controller(" nm "_scratch->err, " (number->string n) ", h_try, maxstep, prev);\n"
      "    if (next.accepted) {\n"
      "      cst[0] = next.h; cst[1] = next.cst; cst[2] = next.r; cst[3] = next.tevent; cst[4] = h_try;\n"
      "      return " nm "_scratch;\n"

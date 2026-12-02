@@ -49,7 +49,7 @@ static double crk_error_norm(const double *es, int n)
   return sqrt(sum / (double) n);
 }
 
-crk_cst_t crk_controller(const double *es, int n, double maxstep, crk_cst_t prev)
+crk_cst_t crk_controller(const double *es, int n, double h, double maxstep, crk_cst_t prev)
 {
   static const double safety = 0.9;
   static const double p0 = -0.25;
@@ -69,10 +69,10 @@ crk_cst_t crk_controller(const double *es, int n, double maxstep, crk_cst_t prev
   out.tevent = tevent_prev;
 
   if (cerr > 1.0) {
-    /* step rejected */
+    /* step rejected: retry with a fraction of the step just attempted */
     double cst_next = safety * pow(cerr, p0);
-    double ratio = (h_prev > CRK_FLOAT_EPS) ? fmax(cst_next, ratio_min) : fmin(cst_next, ratio_min);
-    double h_next = fmax(fmin(ratio * h_prev, maxstep), CRK_FLOAT_EPS);
+    double ratio = (h > CRK_FLOAT_EPS) ? fmax(cst_next, ratio_min) : fmin(cst_next, ratio_min);
+    double h_next = fmax(fmin(ratio * h, maxstep), CRK_FLOAT_EPS);
     out.h = h_next;
     out.cst = cerr;
     out.r = cerr;

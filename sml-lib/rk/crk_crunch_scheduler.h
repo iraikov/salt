@@ -53,18 +53,15 @@ void crk_csum_xc(double x, double cx, double h, double *xc_out);
    per step (immaterial next to the RK stepper's own cost). */
 void crk_copy_n(double *dst, const double *src, int n);
 
-/* The PI step-size controller. Only the local error array `es` (length
-   n) and the previous controller state matter -- dynamics.sml's own
-   `controller` takes an `h`/`ys`/`yps` parameter tuple that its body
-   never actually reads (confirmed by direct inspection), and its
-   curried `abstol`/`reltol` arguments are used only in a
-   compile-time-disabled debug trace, not in the computation itself; both
-   omissions are intentional fidelity to the real behavior, not
-   simplification. `maxstep` bounds how large a step the controller will
-   propose next -- dynamics.sml reads this from a mutable global
-   (default 0.5); the CRUNCH driver threads it through explicitly
-   instead, the same way it threads abstol/reltol. */
-crk_cst_t crk_controller(const double *es, int n, double maxstep, crk_cst_t prev);
+/* The PI step-size controller, dynamics.sml's `controller`. es (length
+   n) is the scaled local error of the step just attempted with size h;
+   prev is the previous controller state. A rejected step's retry is a
+   fraction of h (which can be shorter than prev.h, for an owed
+   remainder after a crossing); an accepted step's next proposal is
+   scaled from prev.h. `maxstep` bounds the proposal -- dynamics.sml
+   reads it from a mutable global (default 0.5); the CRUNCH driver
+   threads it through explicitly, the same way it threads abstol/reltol. */
+crk_cst_t crk_controller(const double *es, int n, double h, double maxstep, crk_cst_t prev);
 
 /* Snaps every element of v (length n) whose magnitude is at or below
    float_eps to exactly 0.0, in place. dynamics.sml's fixthr. */
