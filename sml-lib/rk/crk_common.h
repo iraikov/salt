@@ -14,17 +14,19 @@ void free_rhs_closure(void **p)
   free(p);
 }
 
-void **update_closure_regime_rs (double *p, double *fld, double *ext, double *extev,
-                                 double *d, int *r, int *rs, uint64_t *ki, uint64_t *ke,
+/* Closure slots of a regime model, in the order of the generated code
+   (codegen.scm): p fld d r ext extev, then the random-number state. */
+void **update_closure_regime_rs (double *p, double *fld, double *d, int *r,
+                                 double *ext, double *extev, int *rs, uint64_t *ki, uint64_t *ke,
                                  double *wi, double *fi, double *we, double *fe,
                                  void **clos)
 {
   clos[0] = p;
   clos[1] = fld;
-  clos[2] = ext;
-  clos[3] = extev;
-  clos[4] = d;
-  clos[5] = r;
+  clos[2] = d;
+  clos[3] = r;
+  clos[4] = ext;
+  clos[5] = extev;
   clos[6] = rs;
   clos[7] = ki;
   clos[8] = ke;
@@ -54,16 +56,18 @@ void **update_closure_cont_rs (double *p, double *fld, double *ext, double *exte
   return clos;
 }
 
-void **update_closure_regime (double *p, double *fld, double *ext, double *extev,
-                              double *d, int *r, 
+/* Closure slots of a regime model, in the order of the generated code
+   (codegen.scm): p fld d r ext extev. */
+void **update_closure_regime (double *p, double *fld, double *d, int *r,
+                              double *ext, double *extev,
                               void **clos)
 {
   clos[0] = p;
   clos[1] = fld;
-  clos[2] = ext;
-  clos[3] = extev;
-  clos[4] = d;
-  clos[5] = r;
+  clos[2] = d;
+  clos[3] = r;
+  clos[4] = ext;
+  clos[5] = extev;
   return clos;
 }
 

@@ -20,7 +20,7 @@
 (let* ((regime-m (make-phase-cycle-scheduler has-regime?: #t))
        (event-m  (make-phase-cycle-scheduler has-regime?: #f))
        (flat-m   (make-flat-step-scheduler))
-       (doc (scheduler->SML-combined (list regime-m event-m flat-m))))
+       (doc (step-scheduler->SML-combined (list regime-m event-m flat-m))))
   (let ((p (open-output-file out-path)))
     (wl:pretty 1.0 80 p doc)
     (close-output-port p))

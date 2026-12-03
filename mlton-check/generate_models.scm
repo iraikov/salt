@@ -1,5 +1,5 @@
 ;;;; Regenerates mlton-check/{vdp,iaf,iafrefr}.sml and
-;;;; mlton-check/{vdp,iaf,iafrefr}_scheduler.sml from the current salt
+;;;; mlton-check/{vdp,iaf,iafrefr}_step_scheduler.sml from the current salt
 ;;;; codegen.scm/step-scheduler.scm. Run from the repo root:
 ;;;;
 ;;;;   /home/igr/bin/chicken6/bin/csi -s mlton-check/generate_models.scm
@@ -15,12 +15,12 @@
   (let* ((elab (elaborate model))
          (sim (simcreate elab))
          (sml-path (string-append "mlton-check/" (symbol->string name) ".sml"))
-         (scheduler-path (string-append "mlton-check/" (symbol->string name) "_scheduler.sml")))
+         (scheduler-path (string-append "mlton-check/" (symbol->string name) "_step_scheduler.sml")))
     (let ((p (open-output-file sml-path)))
       (codegen-ODE/ML name sim out: p libs: '() solver: 'rkdp)
       (close-output-port p))
     (let ((p (open-output-file scheduler-path)))
-      (codegen-ODE/SchedulerSML name sim out: p)
+      (codegen-ODE/StepSchedulerSML name sim out: p)
       (close-output-port p))
     (print "generated " sml-path " and " scheduler-path)))
 

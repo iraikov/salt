@@ -1,7 +1,7 @@
-# Numeric validation: scheduler->SML vs. the real dynamics.sml
+# Numeric validation: step-scheduler->SML vs. the real dynamics.sml
 
 Closes the gap flagged at the end of Phase 1 (hybrid-machine-ir-plan.md):
-"numeric run-and-diff of `scheduler->SML`'s generated SML against live
+"numeric run-and-diff of `step-scheduler->SML`'s generated SML against live
 `dynamics.sml` execution (needs MLton, not installed here)". MLton was
 installed after that; this directory is the numeric validation performed
 once it was available.
@@ -27,8 +27,8 @@ workaround.
 ## How it works
 
 Each model's `<name>.sml` (the `Model` structure, via `codegen-ODE/ML` —
-unchanged, existing pipeline) and `<name>_scheduler.sml` (just the
-`<name>_integral` function, via `codegen-ODE/SchedulerSML` — Phase 1's new
+unchanged, existing pipeline) and `<name>_step_scheduler.sml` (just the
+`<name>_integral` function, via `codegen-ODE/StepSchedulerSML` — Phase 1's new
 code) are compiled together with the real `dynamics.sml`/`crklib.c`/etc
 into one MLton binary (`harness.mlb`/`harness.sml`). For each model, the
 harness builds one initial `model_state`, then runs N steps through
@@ -125,8 +125,8 @@ substep-stack code path, not just this validation harness).
   `step-scheduler.scm`.
 - `vdp.sml`, `iaf.sml`, `iafrefr.sml` — generated `Model` structures
   (`codegen-ODE/ML`).
-- `vdp_scheduler.sml`, `iaf_scheduler.sml`, `iafrefr_scheduler.sml` — generated
-  `<name>_integral` functions (`codegen-ODE/SchedulerSML`).
+- `vdp_step_scheduler.sml`, `iaf_step_scheduler.sml`, `iafrefr_step_scheduler.sml` — generated
+  `<name>_integral` functions (`codegen-ODE/StepSchedulerSML`).
 - `harness_utils.sml` — `maxAbsDiff`/`showArr`/`report`/`iterate`,
   deliberately compiled *before* `dynamics.mlb` in `harness.mlb` (see
   "A third MLton gotcha" below).

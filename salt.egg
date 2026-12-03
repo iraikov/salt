@@ -3,7 +3,7 @@
 ((synopsis "Hybrid dynamical systems modeling.")
  (license "GPL-3")
  (category data)
- (dependencies datatype matchable make mathh lalr datatype unitconv fmt wl-pprint ode)
+ (dependencies datatype matchable make mathh lalr datatype unitconv fmt wl-pprint ode crunch)
  (test-dependencies test)
  (author "Ivan Raikov")
  (components
@@ -11,7 +11,14 @@
                          (source "expr.grm.scm")
                          (custom-build "gen-expr-parser"))
   (extension salt
+             (source-dependencies "units.scm" "parser.scm" "env.scm" "codegen.scm"
+                                  "step-scheduler-codegen.scm" "crunch.scm" "kernels.scm"
+                                  "crunch-shim.scm")
              (component-dependencies expr-parser))
+  (extension salt-crunch
+             (source "salt-crunch.scm")
+             (source-dependencies "crunch-numvector-fix.scm")
+             (component-dependencies salt))
   (data salt-lib
         (files
          "sml-lib/mlb-path-map"

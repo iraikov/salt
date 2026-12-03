@@ -1,5 +1,5 @@
 ;;;; crunch-shim.scm -- generates the small, per-model, plain C shim
-;;;; that scheduler->Crunch's adapt-step! and detect-events primitives
+;;;; that step-scheduler->Crunch's adapt-step! and detect-events primitives
 ;;;; call into. Plain C, not CRUNCH-compiled: crk_crunch_scheduler.c's
 ;;;; Brent's-method refinement and the RK stepper both need a raw C
 ;;;; function pointer to this specific model's own RHS/condition

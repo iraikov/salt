@@ -200,6 +200,11 @@
   (define (update-edge e dag)
     (update-bucket (car e) (cdr e) dag))
 
+  ;; Adds vertex v to dag unless it already has an entry, so that each
+  ;; vertex has exactly one adjacency list.
+  (define (ensure-vertex v dag)
+    (if (assoc v dag) dag (cons (list v) dag)))
+
   
   (define (fold-reinits lst)
     (let recur ((lst (cdr lst)) (expr (car lst)))
@@ -309,7 +314,7 @@
                (('signal.primop op . args)
                 (fold recur ax args))
                (('getindex 'y index)
-                (if (and (member index asgn-idxs)
+                (if (and (member `(y ,index) asgn-idxs)
                          (not (equal? `(y ,index) myindex)))
                     (append (map 
                              (match-lambda ((index . eqid) eqid))
@@ -382,12 +387,20 @@
                  ))
           
 
-          (eq-dag 
-           (map
-            (match-lambda
-             ((eqid index name rhs)
-              (append (fold-eqids eqid index eq-node-map rhs) (list eqid))))
-            eq-nodes))
+          ;; one adjacency list per equation, with an edge from each
+          ;; equation it reads to the equation itself
+          (eq-dag
+           (let ((dag (map (lambda (node) (list (car node))) eq-nodes)))
+             (for-each
+              (match-lambda
+               ((eqid index name rhs)
+                (for-each (lambda (dep)
+                            (let ((entry (assv dep dag)))
+                              (unless (memv eqid (cdr entry))
+                                (set-cdr! entry (cons eqid (cdr entry))))))
+                          (fold-eqids eqid index eq-node-map rhs))))
+              eq-nodes)
+             dag))
 
           (eq-order (topological-sort eq-dag eq?))
           )
@@ -644,7 +657,7 @@
                             [(('setindex 'dy_out index val) dag) dag]
                             [(('setindex 'y_out index val) dag)
                              (let ((srcs (fold-asgns asgn-idxs val)))
-                               (if (null? srcs) (cons `((y ,index)) dag)
+                               (if (null? srcs) (ensure-vertex `(y ,index) dag)
                                    (fold (lambda (src dag) (update-edge (cons src `(y ,index)) dag))
                                          dag srcs)))]
                             [(('reduceindex 'y_out index val) dag)
@@ -657,7 +670,7 @@
                                                       (fold-asgns asgn-idxs val))))
                                (trace 'codegen-ODE "asgn-dag: reduceindex y_out ~A: val = ~A asgns: ~A~%"
                                       index val (fold-asgns asgn-idxs val))
-                               (if (null? edges) (cons `((y ,index)) dag)
+                               (if (null? edges) (ensure-vertex `(y ,index) dag)
                                    (fold (lambda (e dag) (update-edge e dag))
                                          dag edges)))]
                             [(('reduceindex 'yext_out index val) dag)
@@ -668,7 +681,7 @@
                                                         (cons src `(ext ,index))]
                                                        [src (error 'codegen "unknown node type" src)])
                                                       (fold-asgns asgn-idxs val))))
-                               (if (null? edges) (cons `((ext ,index)) dag)
+                               (if (null? edges) (ensure-vertex `(ext ,index) dag)
                                    (fold (lambda (e dag) (update-edge e dag))
                                          dag edges)))]
                             [eq (error 'codegen "unknown equation type" eq)])
@@ -676,7 +689,7 @@
 
            (trstmt (trace 'codegen-ODE "asgn-dag: ~A~%" asgn-dag))
 
-           (asgn-order (topological-sort asgn-dag eq?))
+           (asgn-order (topological-sort asgn-dag equal?))
 
            (trstmt (trace 'codegen-ODE "asgn-order: ~A~%" asgn-order))
            

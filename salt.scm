@@ -66,18 +66,19 @@
          binding binding? B:Val
          stmt stmt? E:Ife E:Let E:Begin E:Set E:Ret E:Noop
 
-         step-scheduler step-scheduler? schedule-stmt schedule-stmt?
-         schedule-phase schedule-phase? schedule-root schedule-root?
-         schedule-value schedule-value? schedule-binding schedule-binding?
+         step-scheduler step-scheduler? step-schedule-stmt step-schedule-stmt?
+         step-schedule-phase step-schedule-phase? step-schedule-root step-schedule-root?
+         step-schedule-value step-schedule-value? step-schedule-binding step-schedule-binding?
          S:Scheduler S:Phase S:Trans S:Act S:Case S:If S:Let S:MatchRoot
          S:RootBefore S:RootFound S:RootAfter S:RootStep
          SV:C SV:Var SV:Op SB:Val
          make-flat-step-scheduler make-phase-cycle-scheduler
-         scheduler->SML scheduler->SML-clause scheduler->SML-combined
-         codegen-ODE/SchedulerSML value-none? schedule-value->value
-         value->Crunch2 schedule-root->Crunch root-tag->Crunch crunch-maxiter
-         schedule-stmt->Crunch schedule-act->Crunch schedule-trans->Crunch flat-step->Crunch
+         step-scheduler->SML step-scheduler->SML-clause step-scheduler->SML-combined
+         codegen-ODE/StepSchedulerSML value-none? step-schedule-value->value
+         value->Crunch2 step-schedule-root->Crunch root-tag->Crunch crunch-maxiter
+         step-schedule-stmt->Crunch step-schedule-act->Crunch step-schedule-trans->Crunch flat-step->Crunch
 
+         codegen-ODE/Kernels kernel-id-placeholder kernel-abi sysdefs->kernels sysdefs->kernel-info
          codegen-ODE/Crunch name/Crunch binding->Crunch stmt->Crunch
          value->Crunch mathop->crunch crunch-elem-type crunch-type-sexpr
          crunch-strip-response-closure response-fn->Crunch
@@ -86,7 +87,7 @@
 
 	(import scheme scheme.base (chicken base)
                 matchable datatype lalr-driver mathh unitconv with-units fmt fmt-c mathh-consts
-                (only srfi-1 first last zip fold fold-right filter filter-map list-tabulate concatenate every delete-duplicates drop-right lset-union take)
+                (only srfi-1 first last zip fold fold-right filter filter-map list-tabulate concatenate every delete-duplicates drop-right lset-union take append-map)
                 (only srfi-4 list->s32vector)
                 (only srfi-13 string-null? string-concatenate string-map string<)
 		(only (chicken string) ->string conc)
@@ -97,6 +98,8 @@
                 (only (chicken condition) print-error-message)
                 (chicken memory representation)
                 (prefix wl-pprint wl:)
+                (only (chicken flonum) flonum-print-precision)
+                (only (chicken bitwise) integer-length)
                 ode-step-scheduler
 		)
 
@@ -107,6 +110,7 @@
 (include "codegen.scm")
 (include "step-scheduler-codegen.scm")
 (include "crunch.scm")
+(include "kernels.scm")
 (include "crunch-shim.scm")
 
 

@@ -69,11 +69,51 @@ representation aimed at ODE solvers.
 
 
 ```
+codegen-ODE/Kernels :: NAME * SIMRUNTIME -> MODULE-TEXT * DEFINITIONS * INFO
+```
+
+Given a simulation runtime representation, creates the per-point
+kernels of the model (right-hand side, conditions, event responses,
+discrete-state and regime updates, initial values and parameters) as
+CRUNCH source for the embedded compiler of the crunch egg.  Every
+kernel takes numeric vectors (f64vector; s64vector for regime flags);
+the argument list of each kind of kernel is given by `kernel-abi`.
+
+### Compiling and simulating (module salt-crunch)
+
+```
+compile-model :: NAME * MODEL [backend: compiled | interpreted] -> COMPILED-MODEL
+```
+
+Generates the kernels of a parsed model, compiles them with csc into a
+loadable library and loads them.  Compiled libraries are kept in a
+cache directory (`$SALT_KERNEL_CACHE`, else `~/.cache/salt/kernels`,
+see `salt-kernel-cache-directory`), named after a hash of their
+source, so a later process loads them without compiling.  When the
+compiler fails or is missing, the same kernels are evaluated by the
+Scheme interpreter instead, with a warning.
+
+```
+salt-simulate :: COMPILED-MODEL * TMAX [driver: phase-cycle | solver] ...
+```
+
+Simulates the model with the drivers of the ode egg: by default the
+phase-cycle driver with salt's event semantics (adaptive DOPRI5 steps,
+crossings located on the dense output), or `driver: 'solver` for event
+location in ode's general solver.  `on-state` receives every state and
+its step scheduler; `hybrid-state-ref` reads a state's fields.
+
+### Standard ML backend (optional)
+
+```
 codegen-ODE/ML
 ```    
 
 Given a simulation runtime representation, creates a code
-representation aimed at ODE solvers in the Standard ML language.
+representation aimed at ODE solvers in the Standard ML language, for
+the MLton-based runtime in `sml-lib`.  This backend is kept as a
+reference: `mlton-check/` compares it with the step-scheduler printed
+to SML.  It is not used by the default code path or by the tests.
 
 ## Model description language
 
@@ -167,36 +207,27 @@ Equations serve to define differential and algebraic equations.
   )
 
 
-;; A routine to generate and compile Standard ML code 
-(define (compile-model name model #!key (solver 'rk4b) (compile #f) (dir "tests"))
-  (pp model)
+;; Compile the kernels and simulate for 100 time units, printing
+;; the time and state after every step
+(import salt-crunch ode-hybrid)
 
-  (define elab (elaborate model))
-  (print "elaborate is done")
-  (pp elab)
+(define cm (compile-model 'izhfs izhfs))
 
-  (define sim (simcreate elab))
-  (pp sim)
-  (pp (codegen-ODE sim solver))
-  (let* ((sml-path (make-pathname dir (string-append (->string name) ".sml")))
-         (mlb-path (make-pathname dir (string-append (->string name) "_run.mlb")))
-         (port (open-output-file sml-path)))
-    (codegen-ODE/ML sim out: port solver: solver libs: '(interp))
-    (close-output-port port)
-    (if compile
-        (run (mlton -mlb-path-var ,(sprintf "'SALT_HOME ~A'" SALT-DIR)
-                    -mlb-path-var ,(sprintf "'RK_LIB $(SALT_HOME)/sml-lib/rk'")
-                    -mlb-path-var ,(sprintf "'DYNAMICS_LIB $(SALT_HOME)/sml-lib/dynamics'")
-                    ,mlb-path))))
-
-)
-
-(compile-model 'vdp vdp)
-(compile-model 'izhfs izhfs)
-
+(salt-simulate cm 100.0
+  on-state: (lambda (st sch)
+              (print (hybrid-state-ref sch st 'x) " "
+                     (hybrid-state-ref sch st 'y))))
 
 ```
 
+
+## Tests
+
+`chicken-install -test`, or `csi -s run.scm` in `tests/`, runs the test
+suite: elaboration and kernel generation of every model in
+`tests/models.scm`, compiled kernels compared with interpreted kernels
+and with a direct evaluation of the code representation, simulations
+of every model, and closed-form event times.  No test needs MLton.
 
 ## Version history
 

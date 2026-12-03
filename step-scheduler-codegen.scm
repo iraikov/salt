@@ -6,14 +6,14 @@
 ;;;; unchanged.
 
 ;; Converts a step-scheduler leaf value into a salt `value`.
-(define (schedule-value->value v)
-  (cases schedule-value v
+(define (step-schedule-value->value v)
+  (cases step-schedule-value v
     (SV:C (c) (V:C c))
     (SV:Var (n) (V:Var n))
-    (SV:Op (n args) (V:Op n (map schedule-value->value args)))))
+    (SV:Op (n args) (V:Op n (map step-schedule-value->value args)))))
 
 ;; ============================================================
-;; scheduler->SML and helpers print a `step-scheduler` as SML source text, as a
+;; step-scheduler->SML and helpers print a `step-scheduler` as SML source text, as a
 ;; wl-pprint document rendered via wl:pretty. The generated function's
 ;; calling convention matches the SML integration runtime it is meant
 ;; to link against, so it is a drop-in replacement rather than a
@@ -51,7 +51,7 @@
 ;;
 ;; Returns a wl-pprint document.
 (define (value->SML v0)
-  (define v (if (schedule-value? v0) (schedule-value->value v0) v0))
+  (define v (if (step-schedule-value? v0) (step-schedule-value->value v0) v0))
   (cases value v
     (V:C (c) (if (eq? c 'none) (wl:text "NONE") (frags->doc (value->ML v))))
     (V:Op (name args)
@@ -69,9 +69,9 @@
         (else (frags->doc (value->ML v)))))
     (else (frags->doc (value->ML v)))))
 
-;; Renders a schedule-root as an SML expression, e.g. `RootFound (i, hs)`.
-(define (schedule-root->SML r)
-  (cases schedule-root r
+;; Renders a step-schedule-root as an SML expression, e.g. `RootFound (i, hs)`.
+(define (step-schedule-root->SML r)
+  (cases step-schedule-root r
     (S:RootBefore () (wl:text "RootBefore"))
     (S:RootFound (i hs) (wl:dcat (wl:text "RootFound ") (sml-args (list (value->SML i) (value->SML hs)))))
     (S:RootAfter (i hs) (wl:dcat (wl:text "RootAfter ") (sml-args (list (value->SML i) (value->SML hs)))))
@@ -95,7 +95,7 @@
       (out-name->SML (car outs))
       (sml-args (map out-name->SML outs))))
 
-;; Converts a schedule-root tag into its SML constructor name.
+;; Converts a step-schedule-root tag into its SML constructor name.
 (define (root-tag->SML tag)
   (wl:text (case tag
              ((before) "RootBefore")
@@ -104,7 +104,7 @@
              ((after) "RootAfter"))))
 
 ;; Renders one of S:Act's ordinary primitives -- everything except
-;; detect-events, hs-pop, and copy, which schedule-act->SML renders directly.
+;; detect-events, hs-pop, and copy, which step-schedule-act->SML renders directly.
 ;;
 ;; Arguments:
 ;;   has-regime? -- selects apply-response's output count.
@@ -126,12 +126,12 @@
                   wl:space (sml-args (map value->SML args)))))
     ((controller-update-event)
      (wl:dcat (wl:text "controller_update_event ") (sml-args (map value->SML args))))
-    (else (error "scheduler->SML: unknown primitive" prim))))
+    (else (error "step-scheduler->SML: unknown primitive" prim))))
 
 ;; Renders one SML `val name = value` binding, no trailing newline --
 ;; callers join bindings with wl:hardline themselves.
 (define (binding->SML-doc b)
-  (cases schedule-binding b
+  (cases step-schedule-binding b
     (SB:Val (name v) (wl:dcat (wl:text "val ") (wl:text (symbol->string (name/ML name))) (wl:text " = ") (value->SML v)))))
 
 ;; Joins a list of documents, one per line.
@@ -145,7 +145,7 @@
            wl:hardline (wl:text "in") (wl:nest 4 (wl:dcat wl:hardline body-doc))
            wl:hardline (wl:text "end")))
 
-;; Renders one phase body (a schedule-stmt tree) as an SML expression.
+;; Renders one phase body (a step-schedule-stmt tree) as an SML expression.
 ;;
 ;; Arguments:
 ;;   state-ctor -- the SML state constructor name (e.g. "ContState").
@@ -153,13 +153,13 @@
 ;;     orders an S:Trans's output tuple.
 ;;   has-regime?, posfun-name, negfun-name, dposfun-name, regfun-name --
 ;;     threaded through to prim->SML.
-(define (schedule-stmt->SML s state-ctor value-fields has-regime? posfun-name negfun-name dposfun-name regfun-name)
-  (define (rec s2) (schedule-stmt->SML s2 state-ctor value-fields has-regime? posfun-name negfun-name dposfun-name regfun-name))
-  (cases schedule-stmt s
+(define (step-schedule-stmt->SML s state-ctor value-fields has-regime? posfun-name negfun-name dposfun-name regfun-name)
+  (define (rec s2) (step-schedule-stmt->SML s2 state-ctor value-fields has-regime? posfun-name negfun-name dposfun-name regfun-name))
+  (cases step-schedule-stmt s
     (S:Let (bnds rest)
       (sml-let (join-hardline (map binding->SML-doc bnds)) (rec rest)))
     (S:Act (outs prim args rest)
-      (schedule-act->SML outs prim args rest rec has-regime? posfun-name negfun-name dposfun-name regfun-name))
+      (step-schedule-act->SML outs prim args rest rec has-regime? posfun-name negfun-name dposfun-name regfun-name))
     (S:MatchRoot (tag outs rest)
       (wl:dcat (wl:text "(case root of")
                (wl:nest 4 (wl:dcat wl:hardline (root-tag->SML tag) wl:space (sml-args (map out-name->SML outs))
@@ -187,13 +187,13 @@
     (S:Trans (phase fields-alist root)
       (let ((field-docs (map (lambda (fname) (value->SML (cdr (assq fname fields-alist)))) value-fields)))
         (wl:dcat (wl:text state-ctor) wl:space
-                 (sml-args (if root (append field-docs (list (schedule-root->SML root))) field-docs)))))
+                 (sml-args (if root (append field-docs (list (step-schedule-root->SML root))) field-docs)))))
     ))
 
 ;; Renders one S:Act node's primitive call. detect-events, hs-pop, and
 ;; copy each have their own SML shape; everything else falls back to
 ;; prim->SML's plain `val` binding.
-(define (schedule-act->SML outs prim args rest rec has-regime? posfun-name negfun-name dposfun-name regfun-name)
+(define (step-schedule-act->SML outs prim args rest rec has-regime? posfun-name negfun-name dposfun-name regfun-name)
   (case prim
     ((detect-events) (detect-events->SML args rest rec))
     ((hs-pop)
@@ -216,7 +216,7 @@
 ;; runtime's root-value function returns an option whose payload is
 ;; bound inside each SML case pattern, not by a separate val binding.
 (define (detect-events->SML args rest rec)
-  (cases schedule-stmt rest
+  (cases step-schedule-stmt rest
     (S:Case (subject arms)
       (wl:dcat (wl:text "(case frootval ") (sml-args (map value->SML args)) (wl:text " of")
                (wl:nest 4
@@ -226,13 +226,13 @@
                           (wl:text " | SOME (Mid i,e_x,e_cx,e_theta,e_y) => ") (rec (cdr (assq 'mid arms))) wl:hardline
                           (wl:text " | NONE => ") (rec (cdr (assq 'none arms)))))
                (wl:text ")")))
-    (else (error "scheduler->SML: detect-events must be followed by S:Case"))))
+    (else (error "step-scheduler->SML: detect-events must be followed by S:Case"))))
 
 ;; Renders one scheduler's clause head and body, no trailing catch-all.
 ;; `fname`/`first?` (rather than a fixed "<name>_integral"/"fun ")
-;; let scheduler->SML-combined merge several schedulers' clauses into one
+;; let step-scheduler->SML-combined merge several schedulers' clauses into one
 ;; SML function, one clause per topology/regime combination.
-(define (scheduler->SML-clause m #!key
+(define (step-scheduler->SML-clause m #!key
                               (fname "integral")
                               (first? #t)
                               (posfun-name "fpos")
@@ -246,28 +246,28 @@
                            ((flat-step) "ContState")
                            ((phase-cycle) (if has-regime? "RegimeState" "EventState"))))
              (find-phase (lambda (nm)
-                           (car (filter (lambda (ph) (cases schedule-phase ph (S:Phase (n b) (eq? n nm))))
+                           (car (filter (lambda (ph) (cases step-schedule-phase ph (S:Phase (n b) (eq? n nm))))
                                         phases))))
-             (phase-body (lambda (ph) (cases schedule-phase ph (S:Phase (n b) b))))
-             (schedule-stmt->SML1 (lambda (s)
-                            (schedule-stmt->SML s state-ctor value-fields has-regime?
+             (phase-body (lambda (ph) (cases step-schedule-phase ph (S:Phase (n b) b))))
+             (step-schedule-stmt->SML1 (lambda (s)
+                            (step-schedule-stmt->SML s state-ctor value-fields has-regime?
                                         posfun-name negfun-name dposfun-name regfun-name))))
         (case topology
           ((flat-step) (flat-step->SML-clause fname first? state-ctor value-fields
-                                               (phase-body (find-phase 'run)) schedule-stmt->SML1))
+                                               (phase-body (find-phase 'run)) step-schedule-stmt->SML1))
           ((phase-cycle)
            (phase-cycle->SML-clause fname first? state-ctor value-fields has-regime?
                               (phase-body (find-phase 'before))
                               (phase-body (find-phase 'step))
                               (phase-body (find-phase 'found))
                               (phase-body (find-phase 'after))
-                              schedule-stmt->SML1)))))))
+                              step-schedule-stmt->SML1)))))))
 
 ;; Renders one scheduler as a self-contained SML function,
 ;; "<name>_integral", with its own catch-all arm.
 ;;
 ;; Returns a wl-pprint document; render it with wl:pretty.
-(define (scheduler->SML m #!key
+(define (step-scheduler->SML m #!key
                        (name "model")
                        (posfun-name "fpos")
                        (negfun-name "fneg")
@@ -275,7 +275,7 @@
                        (regfun-name "fregime"))
   (let ((fname (string-append name "_integral")))
     (wl:dcat
-     (scheduler->SML-clause m fname: fname first?: #t
+     (step-scheduler->SML-clause m fname: fname first?: #t
                            posfun-name: posfun-name negfun-name: negfun-name
                            dposfun-name: dposfun-name regfun-name: regfun-name)
      wl:hardline
@@ -283,7 +283,7 @@
 
 ;; Renders several schedulers' clauses as one shared SML function (all
 ;; using `fname`, default "integral"), in order, with one catch-all.
-(define (scheduler->SML-combined schedulers #!key
+(define (step-scheduler->SML-combined schedulers #!key
                                 (fname "integral")
                                 (posfun-name "fpos")
                                 (negfun-name "fneg")
@@ -292,7 +292,7 @@
   (wl:dcat
    (join-hardline
     (map (lambda (m first?)
-           (scheduler->SML-clause m fname: fname first?: first?
+           (step-scheduler->SML-clause m fname: fname first?: first?
                                  posfun-name: posfun-name negfun-name: negfun-name
                                  dposfun-name: dposfun-name regfun-name: regfun-name))
          schedulers
@@ -308,7 +308,7 @@
 ;; Arguments:
 ;;   first? -- true for `fun <fname> (...)`, false for ` | <fname>
 ;;     (...)` with no catch-all of its own (the caller adds one).
-(define (flat-step->SML-clause fname first? state-ctor value-fields run-body schedule-stmt->SML1)
+(define (flat-step->SML-clause fname first? state-ctor value-fields run-body step-schedule-stmt->SML1)
   (wl:dcat
    (wl:text (if first? "fun " "  | ")) (wl:text fname)
    (wl:text " (ContStepper stepper, finterp, NONE, fpos, fneg, NONE, NONE) =")
@@ -317,21 +317,21 @@
               (wl:text "let val fstepper = adaptive_stepper stepper") wl:hardline
               (wl:text "in fn (") (wl:text state-ctor) wl:space
               (sml-args (map (lambda (f) (wl:text (symbol->string f))) value-fields)) (wl:text ") =>")
-              (wl:nest 4 (wl:dcat wl:hardline (schedule-stmt->SML1 run-body)))
+              (wl:nest 4 (wl:dcat wl:hardline (step-schedule-stmt->SML1 run-body)))
               wl:hardline
               (wl:text "  | _ => raise Fail \"integral: invalid continuous state\"") wl:hardline
               (wl:text "end")))))
 
 ;; Renders one phase-cycle arm (step, found, or after), whose body
-;; starts with S:MatchRoot -- handled here, not through schedule-stmt->SML's
+;; starts with S:MatchRoot -- handled here, not through step-schedule-stmt->SML's
 ;; own case, so the surrounding case-of-root stays one `case`
 ;; expression instead of nesting a second one.
-(define (match-root-arm->SML body schedule-stmt->SML1)
-  (cases schedule-stmt body
+(define (match-root-arm->SML body step-schedule-stmt->SML1)
+  (cases step-schedule-stmt body
     (S:MatchRoot (tag outs rest)
       (wl:dcat (wl:text " | ") (root-tag->SML tag) wl:space (sml-args (map out-name->SML outs))
-               (wl:text " => ") (schedule-stmt->SML1 rest)))
-    (else (error "scheduler->SML: expected phase body to start with S:MatchRoot"))))
+               (wl:text " => ") (step-schedule-stmt->SML1 rest)))
+    (else (error "step-scheduler->SML: expected phase body to start with S:MatchRoot"))))
 
 ;; Renders a phase-cycle scheduler's clause. The parameter pattern
 ;; matches the linked runtime's real calling convention
@@ -344,7 +344,7 @@
 ;;   fname, first? -- as in flat-step->SML-clause.
 ;;   has-regime? -- selects RegimeStepper vs. EventStepper parameters.
 (define (phase-cycle->SML-clause fname first? state-ctor value-fields has-regime?
-                           before-body step-body found-body after-body schedule-stmt->SML1)
+                           before-body step-body found-body after-body step-schedule-stmt->SML1)
   (wl:dcat
    (wl:text (if first? "fun " "  | ")) (wl:text fname) (wl:text " (")
    (wl:text (if has-regime?
@@ -364,17 +364,17 @@
        (wl:nest 6
          (wl:dcat wl:hardline
                   (wl:text "(case root of") wl:hardline
-                  (wl:text "     RootBefore => ") (schedule-stmt->SML1 before-body) wl:hardline
-                  (match-root-arm->SML step-body schedule-stmt->SML1) wl:hardline
-                  (match-root-arm->SML found-body schedule-stmt->SML1) wl:hardline
-                  (match-root-arm->SML after-body schedule-stmt->SML1) wl:hardline
+                  (wl:text "     RootBefore => ") (step-schedule-stmt->SML1 before-body) wl:hardline
+                  (match-root-arm->SML step-body step-schedule-stmt->SML1) wl:hardline
+                  (match-root-arm->SML found-body step-schedule-stmt->SML1) wl:hardline
+                  (match-root-arm->SML after-body step-schedule-stmt->SML1) wl:hardline
                   (wl:text ")")))
        wl:hardline
        (wl:text "    | integral' _ = raise Fail \"integral: invalid state\"") wl:hardline
        (wl:text "in integral' end")))))
 
 ;; ============================================================
-;; scheduler->Crunch (Phase 3): a sibling printer over the same,
+;; step-scheduler->Crunch (Phase 3): a sibling printer over the same,
 ;; already-trusted step-scheduler IR, targeting CRUNCH-compilable
 ;; Scheme instead of SML text (see crunch.scm and
 ;; hybrid-machine-ir-plan.md section 10 for the CRUNCH platform
@@ -429,7 +429,7 @@
 ;;     (root_hs) that hs-push/hs-singleton write into.
 ;;   tyenv -- as in crunch.scm's value->Crunch.
 (define (value->Crunch2 v0 hsptr tyenv)
-  (define v (if (schedule-value? v0) (schedule-value->value v0) v0))
+  (define v (if (step-schedule-value? v0) (step-schedule-value->value v0) v0))
   (define (rec v2) (value->Crunch2 v2 hsptr tyenv))
   (cases value v
     (V:C (c) (cond ((eq? c 'none) -1)
@@ -453,13 +453,13 @@
         (else (value->Crunch v tyenv))))
     (else (value->Crunch v tyenv))))
 
-;; Converts a schedule-root tag symbol into its CRUNCH root-tag enum reference
+;; Converts a step-schedule-root tag symbol into its CRUNCH root-tag enum reference
 ;; (a plain integer at compile time -- see the module note on enum
 ;; values above).
 (define (root-tag->Crunch tag)
   `(root-tag ,tag))
 
-;; Renders a schedule-root as a CRUNCH statement writing it into the
+;; Renders a step-schedule-root as a CRUNCH statement writing it into the
 ;; persistent (root_meta, root_hs) pair: always sets the tag; sets `i`
 ;; for RootFound/RootAfter; sets the stack's top-of-stack count for
 ;; RootStep/RootFound/RootAfter via value->Crunch2's hs-shaped
@@ -468,13 +468,13 @@
 ;; overwritten before they would next be read.
 ;;
 ;; Arguments:
-;;   r -- the schedule-root to render.
+;;   r -- the step-schedule-root to render.
 ;;   root-meta, root-hs -- CRUNCH sexprs for the persistent root
 ;;     arrays.
 ;;   tyenv -- as in value->Crunch.
-(define (schedule-root->Crunch r root-meta root-hs tyenv)
+(define (step-schedule-root->Crunch r root-meta root-hs tyenv)
   (define (v2c v) (value->Crunch2 v root-hs tyenv))
-  (cases schedule-root r
+  (cases step-schedule-root r
     (S:RootBefore ()
       `(set_double ,root-meta 0 (inexact ,(root-tag->Crunch 'before))))
     (S:RootStep (hs)
@@ -493,13 +493,13 @@
          (set_double ,root-meta 2 (inexact ,(v2c hs)))))))
 
 ;; ============================================================
-;; schedule-stmt->Crunch / schedule-act->Crunch / schedule-trans->Crunch (Phase 3, Chunk 5): the
-;; general per-phase-body walker, printing a schedule-stmt tree as a CRUNCH
-;; statement -- the sibling to schedule-stmt->SML. This chunk implements it
+;; step-schedule-stmt->Crunch / step-schedule-act->Crunch / step-schedule-trans->Crunch (Phase 3, Chunk 5): the
+;; general per-phase-body walker, printing a step-schedule-stmt tree as a CRUNCH
+;; statement -- the sibling to step-schedule-stmt->SML. This chunk implements it
 ;; fully only for `flat-step` (S:MatchRoot/S:Case, needed only by
 ;; `phase-cycle`, raise a clear "not yet" error; Chunk 6 fills them in).
 ;;
-;; schedule-stmt->SML builds a fresh, fully-formed state value at each S:Trans,
+;; step-schedule-stmt->SML builds a fresh, fully-formed state value at each S:Trans,
 ;; relying on SML's array/tuple reference semantics for a cheap
 ;; "swap" (dynamics.sml's own y/ynext role exchange is just re-labeling
 ;; which array reference sits in which named slot of a new tuple, no
@@ -526,19 +526,19 @@
 ;;     yrsp/enext) is, per this file's own module header, never read
 ;;     for its old contents -- only overwritten by the next primitive
 ;;     call that targets it -- so it needs no S:Trans action at all,
-;;     regardless of what value the schedule-stmt tree nominally assigns it.
+;;     regardless of what value the step-schedule-stmt tree nominally assigns it.
 ;;
 ;; `field-env`, threaded through every function below, is a per-scheduler
 ;; alist built by the specific entry point (flat-step->Crunch below;
 ;; phase-cycle's own is Chunk 6), mapping each state-field symbol to
 ;; '(skip) or '(buffer PTR-VAR N) -- the same division of labor as
-;; schedule-stmt->SML's `state-ctor`/`value-fields` parameters.
+;; step-schedule-stmt->SML's `state-ctor`/`value-fields` parameters.
 ;;
 ;; A phase body's `x`/`cx` field references are handled differently
 ;; still: since they live in one shared 2-element cell (`xc`) that a
 ;; primitive call mutates in place partway through the body, a plain
 ;; live re-read after that point would see the *new* value where the
-;; schedule-stmt tree's own "phase-entry snapshot" semantics (this file's
+;; step-schedule-stmt tree's own "phase-entry snapshot" semantics (this file's
 ;; header comment: "a value ... is evaluated against the environment at
 ;; phase-body entry") requires the old one. flat-step->Crunch resolves
 ;; this the same way CRUNCH resolves any other shadowing: it wraps the
@@ -557,19 +557,19 @@
 ;; Arguments:
 ;;   fields-alist -- the S:Trans's field/value pairs.
 ;;   field-env -- as described in this section's header comment.
-(define (schedule-trans->Crunch fields-alist field-env)
+(define (step-schedule-trans->Crunch fields-alist field-env)
   `(begin
      ,@(filter-map
         (lambda (entry)
           (let* ((fname (car entry))
                  (role (cdr (or (assq fname field-env)
-                                (error "schedule-trans->Crunch: field has no role in field-env" fname)))))
+                                (error "step-schedule-trans->Crunch: field has no role in field-env" fname)))))
             (case (car role)
               ((skip) #f)
               ((buffer)
                (let ((ptr-var (cadr role)) (n (caddr role)))
                  `(crk_copy_n ,ptr-var ,(value->Crunch2 (cdr entry) #f '()) ,n)))
-              (else (error "schedule-trans->Crunch: unknown field role" role)))))
+              (else (error "step-schedule-trans->Crunch: unknown field role" role)))))
         fields-alist)))
 
 ;; Renders one S:Act node. `csum` and `adapt-step!` (the only two
@@ -580,8 +580,8 @@
 ;;
 ;; Arguments:
 ;;   outs, prim, args, rest -- as in the S:Act node.
-;;   rec -- the enclosing schedule-stmt->Crunch recursion, to call on `rest`.
-;;   field-env -- as in schedule-trans->Crunch.
+;;   rec -- the enclosing step-schedule-stmt->Crunch recursion, to call on `rest`.
+;;   field-env -- as in step-schedule-trans->Crunch.
 ;;   clos -- the CRUNCH sexpr for the model's closure-array parameter.
 ;;   xc -- the CRUNCH sexpr for the persistent (x, cx) cell array.
 ;;   shim-adapt-step -- the CRUNCH identifier bound (via c-external) to
@@ -589,7 +589,7 @@
 ;;   abstol, reltol, maxstep -- CRUNCH sexprs (parameters of the
 ;;     generated stepping function) threaded straight through to the
 ;;     shim call, per the "runtime parameters" design decision.
-(define (schedule-act->Crunch outs prim args rest rec field-env clos xc shim-adapt-step abstol reltol maxstep)
+(define (step-schedule-act->Crunch outs prim args rest rec field-env clos xc shim-adapt-step abstol reltol maxstep)
   (define (v2c v) (value->Crunch2 v #f '()))
   (case prim
     ((csum)
@@ -621,29 +621,29 @@
                (,(name/Crunch (cadr outs)) (pointer-index-ref ,cst-expr 4))
                (,(name/Crunch (caddr outs)) ,cst-expr))
           ,(rec rest))))
-    (else (error "schedule-act->Crunch: primitive not yet implemented (Chunk 6+)" prim))))
+    (else (error "step-schedule-act->Crunch: primitive not yet implemented (Chunk 6+)" prim))))
 
-;; Renders one schedule-stmt tree as a CRUNCH statement. See this section's
+;; Renders one step-schedule-stmt tree as a CRUNCH statement. See this section's
 ;; header comment for field-env/clos/xc/shim-adapt-step/abstol/reltol/
 ;; maxstep. S:MatchRoot/S:Case (phase-cycle only) and an S:Trans
 ;; carrying a root payload are Chunk 6 scope; a `flat-step` body never
 ;; reaches them.
-(define (schedule-stmt->Crunch s field-env clos xc shim-adapt-step abstol reltol maxstep)
-  (define (rec s2) (schedule-stmt->Crunch s2 field-env clos xc shim-adapt-step abstol reltol maxstep))
-  (cases schedule-stmt s
+(define (step-schedule-stmt->Crunch s field-env clos xc shim-adapt-step abstol reltol maxstep)
+  (define (rec s2) (step-schedule-stmt->Crunch s2 field-env clos xc shim-adapt-step abstol reltol maxstep))
+  (cases step-schedule-stmt s
     (S:Let (bnds rest)
-      `(let* ,(map (lambda (b) (cases schedule-binding b
+      `(let* ,(map (lambda (b) (cases step-schedule-binding b
                                  (SB:Val (name v) (list (name/Crunch name) (value->Crunch2 v #f '())))))
                    bnds)
          ,(rec rest)))
     (S:Act (outs prim args rest)
-      (schedule-act->Crunch outs prim args rest rec field-env clos xc shim-adapt-step abstol reltol maxstep))
-    (S:MatchRoot (tag outs rest) (error "schedule-stmt->Crunch: S:MatchRoot not yet implemented (Chunk 6)" tag))
+      (step-schedule-act->Crunch outs prim args rest rec field-env clos xc shim-adapt-step abstol reltol maxstep))
+    (S:MatchRoot (tag outs rest) (error "step-schedule-stmt->Crunch: S:MatchRoot not yet implemented (Chunk 6)" tag))
     (S:If (test ift iff) `(if ,(value->Crunch2 test #f '()) ,(rec ift) ,(rec iff)))
-    (S:Case (subject arms) (error "schedule-stmt->Crunch: S:Case not yet implemented (Chunk 6)" subject))
+    (S:Case (subject arms) (error "step-schedule-stmt->Crunch: S:Case not yet implemented (Chunk 6)" subject))
     (S:Trans (phase fields root)
-      (if root (error "schedule-stmt->Crunch: S:Trans with a root payload not yet implemented (Chunk 6)" root))
-      (schedule-trans->Crunch fields field-env))))
+      (if root (error "step-schedule-stmt->Crunch: S:Trans with a root payload not yet implemented (Chunk 6)" root))
+      (step-schedule-trans->Crunch fields field-env))))
 
 ;; Prints a flat-step scheduler's stepping function as a CRUNCH function
 ;; definition plus its `:` type declaration -- the CRUNCH counterpart
@@ -672,14 +672,14 @@
     (S:Scheduler (topology has-regime? fields phases init-phase)
       (if (not (eq? topology 'flat-step))
           (error "flat-step->Crunch: expected a flat-step scheduler" topology))
-      (let* ((run-body (cases schedule-phase (car phases) (S:Phase (nm b) b)))
+      (let* ((run-body (cases step-schedule-phase (car phases) (S:Phase (nm b) b)))
              (fname (string-append (symbol->string (name/Crunch name)) "_step"))
              (field-env `((x skip) (cx skip) (ext skip) (extev skip) (cst skip)
                           (ynext skip) (y buffer y ,n)))
              (body
               `(let* ((x (pointer-index-ref xc 0))
                       (cx (pointer-index-ref xc 1)))
-                 ,(schedule-stmt->Crunch run-body field-env 'clos 'xc shim-adapt-step 'abstol 'reltol 'maxstep))))
+                 ,(step-schedule-stmt->Crunch run-body field-env 'clos 'xc shim-adapt-step 'abstol 'reltol 'maxstep))))
         (values
          `(: (,(string->symbol fname)
               (pointer (pointer void)) (pointer float) (pointer float) (pointer float) (pointer float)
@@ -689,11 +689,11 @@
             ,body))))))
 
 ;; ============================================================
-;; codegen-ODE/SchedulerSML: entry point printing a model's
+;; codegen-ODE/StepSchedulerSML: entry point printing a model's
 ;; hybrid-dynamics driver as SML, analogous to codegen-ODE/ML and
 ;; codegen-ODE/C. Calls codegen-ODE, selects a flat-step or
 ;; phase-cycle scheduler depending on whether the model has conditions
-;; or regimes, and prints it with scheduler->SML.
+;; or regimes, and prints it with step-scheduler->SML.
 ;; ============================================================
 
 ;; True if v is the constant NONE.
@@ -701,15 +701,15 @@
   (and (value? v) (cases value v (V:C (c) (eq? c 'NONE)) (else #f))))
 
 ;; Prints a model's `<name>_integral` function as SML.
-(define (codegen-ODE/SchedulerSML name sim #!key (out (current-output-port)) (libs '()))
+(define (codegen-ODE/StepSchedulerSML name sim #!key (out (current-output-port)) (libs '()))
   (let* ((sysdefs (codegen-ODE sim libs: libs))
          (cond-n (alist-ref 'cond-n sysdefs))
          (regime-n (alist-ref 'regime-n sysdefs))
          (has-conds? (and cond-n (> cond-n 0)))
          (has-regimes? (and regime-n (> regime-n 0))))
     (if (and has-regimes? (value-none? (alist-ref 'regfun sysdefs)))
-        (error "codegen-ODE/SchedulerSML: has-regimes? is true but regfun is missing" name))
+        (error "codegen-ODE/StepSchedulerSML: has-regimes? is true but regfun is missing" name))
     (let ((m (cond (has-regimes? (make-phase-cycle-scheduler has-regime?: #t))
                    (has-conds?   (make-phase-cycle-scheduler has-regime?: #f))
                    (else         (make-flat-step-scheduler)))))
-      (wl:pretty 1.0 80 out (scheduler->SML m name: (->string name))))))
+      (wl:pretty 1.0 80 out (step-scheduler->SML m name: (->string name))))))
