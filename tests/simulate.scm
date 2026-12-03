@@ -3,7 +3,7 @@
 ;;;; Simulations of the test models with compiled kernels on the drivers of
 ;;;; the ode egg: compiled and interpreted kernels, and the compiled
 ;;;; stepper and ode-erk's Scheme stepper, give the same trajectories bit
-;;;; for bit; integrate-and-fire spike times match their
+;;;; for bit; the compiled driver gives the Scheme driver's states; integrate-and-fire spike times match their
 ;;;; closed forms; models with events produce them.  Included from run.scm
 ;;;; after kernels.scm (which defines kernel-cache).
 
@@ -28,6 +28,35 @@
            opts)
     (reverse times)))
 
+;; Every state of a simulation as a list of its field values (the root as
+;; tag, index and owed steps, the controller state as a list), without the
+;; recycled buffers ynext, yrsp and enext.
+(define (full-states cm tmax . opts)
+  (let ((states '()))
+    (apply salt-simulate cm tmax
+           on-state: (lambda (st sch)
+                       (define (ref f) (hybrid-state-ref sch st f))
+                       (set! states
+                             (cons (map (lambda (f)
+                                          (let ((v (ref f)))
+                                            (case f
+                                              ((y e d) (and v (f64vector->list v)))
+                                              ((r) (and v (vector->list v)))
+                                              ((cst) (list (controller-state-accepted? v) (controller-state-h v)
+                                                           (controller-state-cst v) (controller-state-r v)
+                                                           (controller-state-tevent v)))
+                                              ((root) (and v (cases hybrid-root v
+                                                               (RootBefore () '(before))
+                                                               (RootStep (hs) (list 'step hs))
+                                                               (RootFound (i hs) (list 'found i hs))
+                                                               (RootAfter (i hs) (list 'after i hs)))))
+                                              (else v))))
+                                        (filter (lambda (f) (not (memq f '(ynext yrsp enext ext extev))))
+                                                (hybrid-state-fields sch)))
+                                   states)))
+           opts)
+    (reverse states)))
+
 (define simulation-times
   '((vdp . 20.0) (iaf . 100.0) (iafrefr . 100.0) (izhfs . 100.0) (iafdelta . 50.0)
     (iafalpha . 50.0) (ml . 100.0) (adex . 100.0) (hr . 100.0) (wb . 50.0) (pr . 50.0)))
@@ -48,6 +77,23 @@
                     (equal? a c))
        (test-assert (format "~a: finite states" name)
                     (every (lambda (s) (every finite? (cdr s))) a))))
+   test-models))
+
+(test-group "compiled driver equals the Scheme phase-cycle driver"
+  (for-each
+   (lambda (entry)
+     (let* ((name (car entry)) (model (cdr entry))
+            (tmax (alist-ref name simulation-times))
+            (cm (compile-model name model cache-directory: kernel-cache))
+            (a (full-states cm tmax))
+            (b (full-states cm tmax driver: 'phase-cycle))
+            (c (full-states cm tmax)))
+       (test-assert (format "~a: the module holds the compiled driver" name)
+                    (procedure? (compiled-model-kernel cm 'driver)))
+       (test-assert (format "~a: ~a states, every field bit for bit" name (length a))
+                    (and (> (length a) 10) (equal? a b)))
+       (test-assert (format "~a: a second simulation reusing the run context is the same" name)
+                    (equal? a c))))
    test-models))
 
 (test-group "event times"

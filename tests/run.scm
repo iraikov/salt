@@ -2,9 +2,10 @@
 ;;;;
 ;;;; salt's test suite: elaboration and code generation of every test
 ;;;; model, structural tests of the step-scheduler IR and the CRUNCH
-;;;; printer, the per-point kernels compiled with CRUNCH, and simulations
-;;;; of every model on the drivers of the ode egg.  Run by
-;;;; chicken-install -test, or with csi -s run.scm from this directory.
+;;;; helpers, the per-point kernels compiled with CRUNCH, and simulations
+;;;; of every model on the drivers of the ode egg, including the compiled
+;;;; driver.  Run by chicken-install -test, or with csi -s run.scm from
+;;;; this directory.
 ;;;; Nothing here needs MLton.
 
 (import scheme (scheme base) (chicken base) (chicken format) (chicken condition)

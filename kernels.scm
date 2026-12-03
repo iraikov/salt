@@ -316,7 +316,11 @@
 ;;
 ;; extra-forms and extra-install add further crunch forms and installed
 ;; kernels to the module (a stepper calling the rhs kernel, for instance).
-(define (codegen-ODE/Kernels name sim #!key (libs '()) (extra-forms '()) (extra-install '()))
+;; driver-forms, when given, is called with the list of the model's kernel
+;; kinds and returns more forms and installed kernels, (values forms
+;; install), for code that depends on which kernels the model has.
+(define (codegen-ODE/Kernels name sim #!key (libs '()) (extra-forms '()) (extra-install '())
+                             (driver-forms #f))
   (if (memq 'random libs)
       (error 'codegen-ODE/Kernels "'random is not supported by this backend" name))
   (let* ((sysdefs (codegen-ODE sim libs: libs))
@@ -331,6 +335,8 @@
                             (sysdefs->kernels sysdefs))))
                (set! libm (kernel-libm-used))
                ds))))
+      (let*-values (((more-forms more-install)
+                     (if driver-forms (driver-forms (map car defs)) (values '() '()))))
       (let* ((libm-decls (map (lambda (f)
                                 `(define ,(string->symbol (string-append prefix "_" (symbol->string f)))
                                    (c-external "math.h" ,f ,(if (eq? f 'hypot) '(float float) '(float)) float)))
@@ -340,10 +346,10 @@
                             (append-map (lambda (d)
                                           (list (kernel-declaration (car d) (cadr d)) (cddr d)))
                                         defs)
-                            extra-forms)
-                    (append (map (lambda (d) (cons (car d) (cadr d))) defs) extra-install))))
+                            extra-forms more-forms)
+                    (append (map (lambda (d) (cons (car d) (cadr d))) defs) extra-install more-install))))
         (values text defs (append (sysdefs->kernel-info sysdefs)
-                                  `((libm . ,libm) (prefix . ,prefix))))))))
+                                  `((libm . ,libm) (prefix . ,prefix)))))))))
 
 ;; The prefix of the kernel names of model name.
 (define (kernel-prefix name)

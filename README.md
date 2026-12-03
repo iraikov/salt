@@ -88,8 +88,9 @@ compile-model :: NAME * MODEL [backend: compiled | interpreted] [tab: TABLEAU] -
 Generates the kernels of a parsed model, together with an explicit
 Runge-Kutta stepper for the tableau `tab` (DOPRI5 by default; generated
 by the ode egg's `tableau->crunch`, calling the model's right-hand side
-directly), compiles them with csc into one loadable library and loads
-it.  Compiled libraries are kept in the ode egg's cache directory
+directly) and the model's step scheduler compiled with that stepper
+(the ode egg's `step-scheduler->crunch`, salt's event semantics),
+compiles them with csc into one loadable library and loads it.  Compiled libraries are kept in the ode egg's cache directory
 (`$ODE_KERNEL_CACHE`, else `~/.cache/ode/kernels`, see
 `ode-crunch-cache-directory`), named after a hash of their source, so a
 later process loads them without compiling.  When the compiler fails or
@@ -97,16 +98,21 @@ is missing, the same code is evaluated by the Scheme interpreter
 instead, with a warning.
 
 ```
-salt-simulate :: COMPILED-MODEL * TMAX [driver: phase-cycle | solver] [stepper: compiled | scheme] ...
+salt-simulate :: COMPILED-MODEL * TMAX [driver: compiled | phase-cycle | solver] [stepper: compiled | scheme] ...
 ```
 
-Simulates the model with the drivers of the ode egg: by default the
-phase-cycle driver with salt's event semantics (adaptive DOPRI5 steps
-taken by the compiled stepper, crossings located on the dense output),
-or `driver: 'solver` for event location in ode's general solver.
-`stepper: 'scheme` uses the ode egg's Scheme stepper instead; both give
-the same trajectory.  `on-state` receives every state and its step
-scheduler; `hybrid-state-ref` reads a state's fields.
+Simulates the model with salt's event semantics (adaptive DOPRI5
+steps, crossings located on the dense output).  By default the
+compiled driver runs the whole simulation in one call into the
+model's library, recording every state, and reuses its buffers from
+one simulation to the next.  `driver: 'phase-cycle` runs the same
+step scheduler in Scheme (the ode egg's phase-cycle driver, with the
+compiled stepper, or with the ode egg's Scheme stepper given
+`stepper: 'scheme`); all three give the same trajectory bit for bit.
+`driver: 'solver` uses event location in ode's general solver
+instead.  `on-state` receives every state and its step scheduler;
+`hybrid-state-ref` reads a state's fields (with the compiled driver,
+the recycled buffers `ynext`, `yrsp` and `enext` read as `#f`).
 
 ### Standard ML backend (optional)
 
@@ -232,7 +238,8 @@ Equations serve to define differential and algebraic equations.
 suite: elaboration and kernel generation of every model in
 `tests/models.scm`, compiled kernels compared with interpreted kernels
 and with a direct evaluation of the code representation, simulations
-of every model, and closed-form event times.  No test needs MLton.
+of every model (the compiled driver compared field by field with the
+Scheme driver), and closed-form event times.  No test needs MLton.
 
 ## Version history
 
