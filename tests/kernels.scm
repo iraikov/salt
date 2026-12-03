@@ -185,7 +185,9 @@
           (let ((a (run-kernel compiled kind)) (b (run-kernel interpreted kind)))
             (test-assert (format "~a: ~a kernel bit for bit" name kind)
                          (if (s64vector? a) (same-s64? a b) (same-f64? a b)))))
-        (map car (compiled-model-kernels compiled)))))
+        ;; the model's kernels; the stepper's are tested in ode and through
+        ;; whole simulations
+        (filter (lambda (k) (assq k kernel-abi)) (map car (compiled-model-kernels compiled))))))
    test-models))
 
 (test-group "kernels compute what codegen-ODE describes"

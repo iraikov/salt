@@ -1,8 +1,9 @@
 ;;;; tests/simulate.scm
 ;;;;
 ;;;; Simulations of the test models with compiled kernels on the drivers of
-;;;; the ode egg: compiled and interpreted kernels give the same
-;;;; trajectories bit for bit; integrate-and-fire spike times match their
+;;;; the ode egg: compiled and interpreted kernels, and the compiled
+;;;; stepper and ode-erk's Scheme stepper, give the same trajectories bit
+;;;; for bit; integrate-and-fire spike times match their
 ;;;; closed forms; models with events produce them.  Included from run.scm
 ;;;; after kernels.scm (which defines kernel-cache).
 
@@ -36,11 +37,15 @@
    (lambda (entry)
      (let* ((name (car entry)) (model (cdr entry))
             (tmax (alist-ref name simulation-times))
-            (a (trajectory (compile-model name model cache-directory: kernel-cache) tmax))
-            (b (trajectory (compile-model name model backend: 'interpreted) tmax)))
+            (cm (compile-model name model cache-directory: kernel-cache))
+            (a (trajectory cm tmax))
+            (b (trajectory (compile-model name model backend: 'interpreted) tmax))
+            (c (trajectory cm tmax stepper: 'scheme)))
        (test-assert (format "~a: ~a states to t = ~a" name (length a) tmax)
                     (and (> (length a) 10) (>= (car (last a)) tmax)))
-       (test-assert (format "~a: bit for bit" name) (equal? a b))
+       (test-assert (format "~a: compiled and interpreted, bit for bit" name) (equal? a b))
+       (test-assert (format "~a: compiled stepper equals ode-erk's Scheme stepper, bit for bit" name)
+                    (equal? a c))
        (test-assert (format "~a: finite states" name)
                     (every (lambda (s) (every finite? (cdr s))) a))))
    test-models))

@@ -33,7 +33,7 @@
 ;;;; that the compiler driver replaces by an identifier derived from the
 ;;;; source, since the C names of all loaded kernels share one namespace.
 
-(define kernel-id-placeholder "SALTKERNELID")
+(define kernel-id-placeholder crunch-id-placeholder)
 
 (define kernel-abi
   '((param p_out) (field fld_out)
@@ -217,22 +217,6 @@
 (define kernel-comparison-ops
   '(signal.gte signal.gt signal.lt signal.lte signal.eqnum signal.and signal.or))
 
-;; A flonum literal that reads back as exactly x: x itself when its
-;; 17-digit written form reads back exactly with CHICKEN's reader (the
-;; kernel text is written with 17 digits, and csc reads it), else x
-;; written as an integer mantissa times a power of two, both of which
-;; read exactly.
-(define (kernel-flonum x)
-  (if (or (not (finite? x))
-          (eqv? (string->number (parameterize ((flonum-print-precision 17))
-                                  (call-with-output-string (lambda (p) (write x p)))))
-                x))
-      x
-      (let* ((q (inexact->exact x))
-             (den (denominator q))
-             (k (- (integer-length den) 1)))
-        `(* ,(exact->inexact (numerator q)) (fpexpt 2.0 ,(exact->inexact (- k)))))))
-
 ;; Lowers a value.  env maps vector arguments to 'f64 or 's64; ctx is
 ;; 'real or 'int (an element of r_out); prefix names libm declarations.
 (define (kernel-value v env ctx prefix)
@@ -240,7 +224,7 @@
   (cases value v
     (V:C (c)
       (cond ((boolean? c) (if (eq? ctx 'int) (if c 1 0) c))
-            ((number? c) (if (eq? ctx 'int) (inexact->exact c) (kernel-flonum (exact->inexact c))))
+            ((number? c) (if (eq? ctx 'int) (inexact->exact c) (crunch-flonum (exact->inexact c))))
             ((memq c '(negInf -inf)) '(/ -1.0 0.0))
             ((memq c '(posInf +inf inf)) '(/ 1.0 0.0))
             (else (error 'codegen-ODE/Kernels "unsupported constant" c))))
@@ -321,21 +305,22 @@
 
 ;; Kernels of model name: (values module-text definitions info).
 ;;
-;;   module-text  source of a CHICKEN module whose (crunch ...) form
-;;                defines every kernel; at load time it calls
-;;                (salt-crunch-install-module! id kernels), with kernels an
-;;                alist from kind to procedure.  Every occurrence of
-;;                kernel-id-placeholder must be replaced by an identifier.
-;;   definitions  alist from kind to (name . definition), the same
-;;                definitions, for evaluation without compiling.
+;;   module-text  source of a module for crunch-compile-module (ode-crunch)
+;;                whose (crunch ...) form defines every kernel and which
+;;                installs an alist from kind to kernel.
+;;   definitions  alist from kind to (name . definition), the definitions
+;;                in that module.
 ;;   info         sizes and initial data (see sysdefs->kernel-info), plus
-;;                (libm . functions) for the c-external libm functions used.
-(define (codegen-ODE/Kernels name sim #!key (libs '()))
+;;                (libm . functions) for the c-external libm functions used
+;;                and (prefix . string), the prefix of every kernel name.
+;;
+;; extra-forms and extra-install add further crunch forms and installed
+;; kernels to the module (a stepper calling the rhs kernel, for instance).
+(define (codegen-ODE/Kernels name sim #!key (libs '()) (extra-forms '()) (extra-install '()))
   (if (memq 'random libs)
       (error 'codegen-ODE/Kernels "'random is not supported by this backend" name))
   (let* ((sysdefs (codegen-ODE sim libs: libs))
-         (prefix (string-append "salt_" kernel-id-placeholder "_"
-                                (symbol->string (name/Crunch name))))
+         (prefix (kernel-prefix name))
          (libm '()))
     (let ((defs
            (parameterize ((kernel-libm-used '()))
@@ -350,19 +335,16 @@
                                 `(define ,(string->symbol (string-append prefix "_" (symbol->string f)))
                                    (c-external "math.h" ,f ,(if (eq? f 'hypot) '(float float) '(float)) float)))
                               libm))
-             (module
-              `(module ,(string->symbol (string-append "salt-kernels-" kernel-id-placeholder)) ()
-                 (import scheme (chicken base) (chicken foreign) (chicken flonum) (chicken number-vector)
-                         crunch (crunch c) (only salt-crunch salt-crunch-install-module!))
-                 (include "crunch-numvector-fix.scm")
-                 (crunch
-                  ,@libm-decls
-                  ,@(append-map (lambda (d)
-                                  (list (kernel-declaration (car d) (cadr d)) (cddr d)))
-                                defs))
-                 (salt-crunch-install-module!
-                  ,kernel-id-placeholder
-                  (list ,@(map (lambda (d) `(cons ',(car d) ,(cadr d))) defs)))))
-             (text (parameterize ((flonum-print-precision 17))
-                     (call-with-output-string (lambda (p) (pp module p))))))
-        (values text defs (append (sysdefs->kernel-info sysdefs) `((libm . ,libm))))))))
+             (text (crunch-module-text
+                    (append libm-decls
+                            (append-map (lambda (d)
+                                          (list (kernel-declaration (car d) (cadr d)) (cddr d)))
+                                        defs)
+                            extra-forms)
+                    (append (map (lambda (d) (cons (car d) (cadr d))) defs) extra-install))))
+        (values text defs (append (sysdefs->kernel-info sysdefs)
+                                  `((libm . ,libm) (prefix . ,prefix))))))))
+
+;; The prefix of the kernel names of model name.
+(define (kernel-prefix name)
+  (string-append "salt_" kernel-id-placeholder "_" (symbol->string (name/Crunch name))))

@@ -78,7 +78,7 @@
          value->Crunch2 step-schedule-root->Crunch root-tag->Crunch crunch-maxiter
          step-schedule-stmt->Crunch step-schedule-act->Crunch step-schedule-trans->Crunch flat-step->Crunch
 
-         codegen-ODE/Kernels kernel-id-placeholder kernel-abi sysdefs->kernels sysdefs->kernel-info
+         codegen-ODE/Kernels kernel-id-placeholder kernel-prefix kernel-abi sysdefs->kernels sysdefs->kernel-info
          codegen-ODE/Crunch name/Crunch binding->Crunch stmt->Crunch
          value->Crunch mathop->crunch crunch-elem-type crunch-type-sexpr
          crunch-strip-response-closure response-fn->Crunch
@@ -98,8 +98,7 @@
                 (only (chicken condition) print-error-message)
                 (chicken memory representation)
                 (prefix wl-pprint wl:)
-                (only (chicken flonum) flonum-print-precision)
-                (only (chicken bitwise) integer-length)
+                ode-crunch
                 ode-step-scheduler
 		)
 

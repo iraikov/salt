@@ -17,7 +17,6 @@
              (component-dependencies expr-parser))
   (extension salt-crunch
              (source "salt-crunch.scm")
-             (source-dependencies "crunch-numvector-fix.scm")
              (component-dependencies salt))
   (data salt-lib
         (files
