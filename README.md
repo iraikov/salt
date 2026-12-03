@@ -243,6 +243,11 @@ Scheme driver), and closed-form event times.  No test needs MLton.
 
 ## Version history
 
+- 1.0 : Model kernels, the Runge-Kutta stepper and the step-scheduler
+  driver are generated as CRUNCH and compiled into the running process,
+  using the ode egg; simulations no longer need MLton (the Standard ML
+  backend is kept as an optional reference)
+- 0.30-0.31 : Support for CHICKEN 6
 - 0.22-0.28 : Various refactorings in support of CHICKEN 5
 - 0.21 : Added step size controller
 - 0.20 : Support for precise event time interpolation and adaptive solvers

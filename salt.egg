@@ -3,7 +3,8 @@
 ((synopsis "Hybrid dynamical systems modeling.")
  (license "GPL-3")
  (category data)
- (dependencies datatype matchable make mathh lalr datatype unitconv fmt wl-pprint ode crunch)
+ (version "1.0")
+ (dependencies datatype matchable make mathh lalr unitconv fmt wl-pprint (ode "0.1") (crunch "0.9996"))
  (test-dependencies test)
  (author "Ivan Raikov")
  (components
