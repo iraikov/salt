@@ -12,8 +12,7 @@
                          (custom-build "gen-expr-parser"))
   (extension salt
              (source-dependencies "units.scm" "parser.scm" "env.scm" "codegen.scm"
-                                  "step-scheduler-codegen.scm" "crunch.scm" "kernels.scm"
-                                  "crunch-shim.scm")
+                                  "step-scheduler-codegen.scm" "crunch.scm" "kernels.scm")
              (component-dependencies expr-parser))
   (extension salt-crunch
              (source "salt-crunch.scm")
@@ -28,8 +27,6 @@
          "sml-lib/rk/crk.mlb"
          "sml-lib/rk/crklib.c"
          "sml-lib/rk/crk_common.h"
-         "sml-lib/rk/crk_crunch_helpers.h"
-         "sml-lib/rk/crk_crunch_helpers.c"
 
          "sml-lib/dynamics/dynamics.sig"
          "sml-lib/dynamics/dynamics.sml"

@@ -75,14 +75,8 @@
          make-flat-step-scheduler make-phase-cycle-scheduler
          step-scheduler->SML step-scheduler->SML-clause step-scheduler->SML-combined
          codegen-ODE/StepSchedulerSML value-none? step-schedule-value->value
-         value->Crunch2 step-schedule-root->Crunch root-tag->Crunch crunch-maxiter
-         step-schedule-stmt->Crunch step-schedule-act->Crunch step-schedule-trans->Crunch flat-step->Crunch
-
          codegen-ODE/Kernels kernel-id-placeholder kernel-prefix kernel-abi sysdefs->kernels sysdefs->kernel-info
-         codegen-ODE/Crunch name/Crunch binding->Crunch stmt->Crunch
-         value->Crunch mathop->crunch crunch-elem-type crunch-type-sexpr
-         crunch-strip-response-closure response-fn->Crunch
-         crunch-shim-header crunch-shim-source
+         name/Crunch mathop->crunch
 	 )
 
 	(import scheme scheme.base (chicken base)
@@ -110,7 +104,6 @@
 (include "step-scheduler-codegen.scm")
 (include "crunch.scm")
 (include "kernels.scm")
-(include "crunch-shim.scm")
 
 
 (define (s+ . rst) (string-concatenate (map ->string rst)))

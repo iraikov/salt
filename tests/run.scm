@@ -31,9 +31,9 @@
                       (and (assq 'rhsfun sysdefs) #t)))))
    test-models))
 
-(test-begin "step-scheduler IR and CRUNCH printer (structural)")
+(test-begin "step-scheduler IR and CRUNCH helpers (structural)")
 (include "structural.scm")
-(test-end "step-scheduler IR and CRUNCH printer (structural)")
+(test-end "step-scheduler IR and CRUNCH helpers (structural)")
 
 (include "kernels.scm")
 (include "simulate.scm")

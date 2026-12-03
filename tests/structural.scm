@@ -1,7 +1,7 @@
 ;;;; tests/structural.scm
 ;;;;
 ;;;; Structural tests of the step-scheduler IR and its SML printer, and of
-;;;; the CRUNCH expression printer.  Included from run.scm, where assert
+;;;; the CRUNCH helpers used by the kernel printer.  Included from run.scm, where assert
 ;;;; reports through the test egg.
 
 ;; ------------------------------------------------------------
@@ -129,106 +129,29 @@
   #t)
 
 
-;; ============================================================
-;; Phase 2 value->Crunch unit tests
-;; ============================================================
+;; ------------------------------------------------------------
+;; CRUNCH helpers shared by the kernel printer
+;; ------------------------------------------------------------
 
-;; -- test 1: codegen-ODE/Crunch structural/landmark tests
-(define (crunch-string name model)
-  (let* ((elab (elaborate model))
-         (sim (simcreate elab))
-         (out (open-output-string)))
-    (codegen-ODE/Crunch name sim out: out)
-    (get-output-string out)))
-
-(let* ((vdp-text (crunch-string 'vdp vdp))
-       (iaf-text (crunch-string 'iaf iaf))
-       (iafrefr-text (crunch-string 'iafrefr iafrefr))
-       (izhfs-text (crunch-string 'izhfs izhfs))
-       (ml-text (crunch-string 'ml ml)))
-  ;; every generated module writes through set_double, never through the
-  ;; broken pointer-index-set!
-  (for-each (lambda (text)
-              (assert (contains-substring? text "set_double"))
-              (assert (not (contains-substring? text "pointer-index-set!"))))
-            (list vdp-text iaf-text iafrefr-text izhfs-text ml-text))
-  ;; get_int (the opaque regime-flags reader) is actually CALLED only in
-  ;; the regime-carrying model -- its c-external declaration is emitted
-  ;; unconditionally in every module, so check for a call, not the name.
-  (assert (contains-substring? iafrefr-text "(get_int "))
-  (assert (not (contains-substring? vdp-text "(get_int ")))
-  (assert (not (contains-substring? iaf-text "(get_int ")))
-  ;; the regime model's clos-unpacked r stays opaque, never double-typed
-  (assert (contains-substring? iafrefr-text "(pointer-index-ref clos 3)"))
-  ;; libm functions get a real c-external declaration, not a bare call
-  (assert (contains-substring? ml-text "(c-external \"math.h\" tanh"))
-  (assert (contains-substring? ml-text "(c-external \"math.h\" cosh"))
-  ;; every model's rhsfun/condrhsfun is declared void, matching the
-  ;; plain-C backend's own out-pointer convention
-  (assert (contains-substring? vdp-text "(: (vdp"))
-  (assert (contains-substring? iaf-text "(: (condiaf"))
-  (assert (contains-substring? iafrefr-text "(: (condiafrefr"))
-  #t)
-
-;; -- test 2: name/Crunch never emits a hyphen or any other character a
-;; C/CRUNCH identifier can't carry safely
+;; name/Crunch never emits a hyphen or any other character a C/CRUNCH
+;; identifier can't carry safely
 (let ()
   (assert (eq? (name/Crunch 'foo-bar) 'foo_bar))
   (assert (eq? (name/Crunch 'plain) 'plain))
   (assert (eq? (name/Crunch 'a.b?c) 'a_b_c))
   #t)
 
-;; -- test 3: crunch-elem-type/crunch-type-sexpr classify every tag this
-;; backend actually needs, and reject the one this backend has no
-;; opaque-pointer handling for ('random's uint64_t closure slots)
-(let ()
-  (assert (eq? (crunch-elem-type 'double) 'double))
-  (assert (eq? (crunch-elem-type '(%pointer double)) 'double-ptr))
-  (assert (eq? (crunch-elem-type '(%pointer int)) 'opaque-int))
-  (assert (eq? (crunch-elem-type '(%pointer (%pointer void))) 'opaque-ptr))
-  (assert (equal? (crunch-type-sexpr 'double) 'float))
-  (assert (equal? (crunch-type-sexpr '(%pointer double)) '(pointer float)))
-  ;; deliberately opaque, not (pointer integer) -- see crunch.scm's
-  ;; header comment: CRUNCH's integer is a 64-bit long, the real buffer
-  ;; is a 32-bit int array, so a typed pointer here would either misread
-  ;; it or break the C calling convention at an exported boundary.
-  (assert (equal? (crunch-type-sexpr '(%pointer int)) 'pointer))
-  (assert (equal? (crunch-type-sexpr '(%pointer (%pointer void))) '(pointer pointer)))
-  (assert (condition-case (begin (crunch-elem-type '(%pointer uint64_t)) #f) (exn () #t)))
-  #t)
-
-;; -- test 4: V:Ifv's C-truthiness wrap -- a test built from a signal.*
-;; comparison is already a genuine boolean and must NOT be wrapped; a
-;; raw variable/array-read/arithmetic test relies on C's "any nonzero
-;; value is true" rule and MUST be wrapped in (not (zero? ...)). None of
-;; the five reference models above happen to use a comparison-based
-;; V:Ifv test, so this is exercised directly here rather than left to
-;; incidental model coverage.
-(let ()
-  (let ((wrapped (value->Crunch (V:Ifv (V:Sub (V:Var 'r) 0) (V:C 1.0) (V:C 0.0)) '((r . opaque-int)))))
-    (assert (equal? wrapped '(if (not (zero? (get_int r 0))) 1.0 0.0))))
-  (let ((unwrapped (value->Crunch
-                     (V:Ifv (V:Op 'signal.gt (list (V:Var 'x) (V:C 0.0))) (V:C 1.0) (V:C 0.0))
-                     '())))
-    (assert (equal? unwrapped '(if (> x 0.0) 1.0 0.0))))
-  #t)
-
-;; -- test 5: mathop->crunch fixes the three confirmed bugs in
-;; codegen.scm's own mathop->cfun, rather than reproducing them
+;; mathop->crunch maps signal.gt to >, and defines heaviside and cube
 (let ()
   (assert (equal? (mathop->crunch 'signal.gt) '(native >)))
   (assert (equal? ((cadr (mathop->crunch 'signal.heaviside)) 'x) '(if (< x 0.0) 0.0 1.0)))
   (assert (equal? ((cadr (mathop->crunch 'signal.cube)) 'x) '(* x (* x x))))
   #t)
 
-;; -- test 6: codegen-ODE/Crunch explicitly rejects 'random rather than
-;; silently emitting incorrect Crunch code for the uint64_t closure
-;; slots it has no opaque-pointer handling for
+;; codegen-ODE/Kernels rejects 'random, which the kernel ABI does not cover
 (let ()
   (assert (condition-case
-           (begin (codegen-ODE/Crunch 'vdp (simcreate (elaborate vdp))
-                                       out: (open-output-string) libs: '(random))
+           (begin (codegen-ODE/Kernels 'vdp (simcreate (elaborate vdp)) libs: '(random))
                   #f)
            (exn () #t)))
   #t)
-
