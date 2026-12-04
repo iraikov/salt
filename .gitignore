@@ -2,4 +2,10 @@
 *.so
 a.out
 expr.grm.scm
-salt.import.scm
+so
+*.o
+*.link
+*.import.scm
+*.build.sh
+*.install.sh
+

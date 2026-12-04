@@ -11,7 +11,8 @@
 (import scheme (scheme base) (chicken base) (chicken format) (chicken condition)
         (chicken port) (chicken file) (chicken file posix) (chicken pathname) (chicken string)
         (only srfi-1 filter every fold iota last append-map) (only srfi-13 string-suffix?)
-        srfi-4 (chicken flonum) datatype test salt salt-crunch ode-hybrid)
+        srfi-4 (chicken flonum) datatype test salt salt-crunch ode-hybrid
+        (only ode-crunch crunch-unit-locals))
 
 ;; assert in the included structural tests reports through the test egg.
 (define-syntax assert

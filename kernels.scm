@@ -29,11 +29,10 @@
 ;;;;   regime     (c r r_out)
 ;;;;
 ;;;; Every kernel writes its results into its last argument and returns
-;;;; nothing.  Kernel names carry a placeholder (kernel-id-placeholder)
-;;;; that the compiler driver replaces by an identifier derived from the
-;;;; source, since the C names of all loaded kernels share one namespace.
-
-(define kernel-id-placeholder crunch-id-placeholder)
+;;;; nothing.  The kernels of a model form one CRUNCH unit (ode-crunch),
+;;;; in which the kernel of kind k is named kernel_k and the c-external
+;;;; declaration of a libm function f is named libm_f; linking gives these
+;;;; local names C names that differ from those of every other module.
 
 (define kernel-abi
   '((param p_out) (field fld_out)
@@ -173,14 +172,14 @@
 ;;;; ------------------------------------------------------------
 
 ;; libm functions without a CRUNCH primitive, called through c-external
-;; declarations named <prefix>_<function>; collected while lowering.
+;; declarations named libm_<function>; collected while lowering.
 (define kernel-libm-used (make-parameter #f))
 
 ;; How a signal.* operation is written in a kernel: like mathop->crunch,
 ;; except that hyperbolic functions and powers use the (chicken flonum)
 ;; operations, which CRUNCH and Scheme both map to the same libm calls,
 ;; and that min, max, and, or are added.
-(define (kernel-op name args prefix)
+(define (kernel-op name args)
   ;; (op x1 x2 x3 ...) as nested two-argument applications; a single
   ;; argument of - is negated.
   (define (nest op xs)
@@ -208,7 +207,7 @@
                        (nest (cadr lowered) args)
                        (cons (cadr lowered) args)))
          ((c-external)
-          (let ((fname (string->symbol (string-append prefix "_" (symbol->string (cadr lowered))))))
+          (let ((fname (kernel-libm-name (cadr lowered))))
             (when (kernel-libm-used)
               (kernel-libm-used (lset-union eq? (kernel-libm-used) (list (cadr lowered)))))
             (cons fname args)))
@@ -218,9 +217,9 @@
   '(signal.gte signal.gt signal.lt signal.lte signal.eqnum signal.and signal.or))
 
 ;; Lowers a value.  env maps vector arguments to 'f64 or 's64; ctx is
-;; 'real or 'int (an element of r_out); prefix names libm declarations.
-(define (kernel-value v env ctx prefix)
-  (define (rec x) (kernel-value x env ctx prefix))
+;; 'real or 'int (an element of r_out).
+(define (kernel-value v env ctx)
+  (define (rec x) (kernel-value x env ctx))
   (cases value v
     (V:C (c)
       (cond ((boolean? c) (if (eq? ctx 'int) (if c 1 0) c))
@@ -238,27 +237,27 @@
             (else (error 'codegen-ODE/Kernels "indexing a variable that is not a kernel argument" name))))
         (else (error 'codegen-ODE/Kernels "indexing a value that is not a variable" sv))))
     (V:Op (name args)
-      (kernel-op name (map (lambda (a) (kernel-value a env 'real prefix)) args) prefix))
+      (kernel-op name (map (lambda (a) (kernel-value a env 'real)) args)))
     (V:Ifv (test ift iff)
-      `(if ,(kernel-test test env prefix) ,(rec ift) ,(rec iff)))
+      `(if ,(kernel-test test env) ,(rec ift) ,(rec iff)))
     (else (error 'codegen-ODE/Kernels "unsupported value" v))))
 
 ;; A V:Ifv test: a comparison or boolean is used as it is; any other value
 ;; is true when nonzero, as in C.
-(define (kernel-test test env prefix)
+(define (kernel-test test env)
   (let ((boolean-valued?
          (cases value test
            (V:C (c) (boolean? c))
            (V:Op (name args) (memq name kernel-comparison-ops))
            (else #f))))
     (if boolean-valued?
-        (kernel-value test env 'real prefix)
-        `(not (zero? ,(kernel-value test env 'real prefix))))))
+        (kernel-value test env 'real)
+        `(not (zero? ,(kernel-value test env 'real))))))
 
-(define (kernel-stmt s env prefix)
-  (define (rec x) (kernel-stmt x env prefix))
+(define (kernel-stmt s env)
+  (define (rec x) (kernel-stmt x env))
   (cases stmt s
-    (E:Ife (test ift iff) `(if ,(kernel-test test env prefix) ,(rec ift) ,(rec iff)))
+    (E:Ife (test ift iff) `(if ,(kernel-test test env) ,(rec ift) ,(rec iff)))
     (E:Let (bnds body)
       ;; typed bindings unpack the closure array of rhsfun; the kernel
       ;; receives those vectors as arguments instead
@@ -267,7 +266,7 @@
                         (cases binding b
                           (B:Val (name v)
                             (and (not (pair? name))
-                                 (list (name/Crunch name) (kernel-value v env 'real prefix))))))
+                                 (list (name/Crunch name) (kernel-value v env 'real))))))
                       bnds)))
         (if (null? clauses) (rec body) `(let* ,clauses ,(rec body)))))
     (E:Begin (stmts)
@@ -282,18 +281,18 @@
       (cases value out
         (V:Var (name)
           (case (alist-ref name env)
-            ((f64) `(f64vector-set! ,(name/Crunch name) ,index ,(kernel-value x env 'real prefix)))
-            ((s64) `(s64vector-set! ,(name/Crunch name) ,index ,(kernel-value x env 'int prefix)))
+            ((f64) `(f64vector-set! ,(name/Crunch name) ,index ,(kernel-value x env 'real)))
+            ((s64) `(s64vector-set! ,(name/Crunch name) ,index ,(kernel-value x env 'int)))
             (else (error 'codegen-ODE/Kernels "writing a variable that is not a kernel argument" name))))
         (else (error 'codegen-ODE/Kernels "writing a value that is not a variable" out))))
     (E:Ret (v) '(begin))
     (E:Noop () '(begin))))
 
 ;; The definition of one kernel, named name, with the ABI arguments of kind.
-(define (kernel-definition kind name body prefix)
+(define (kernel-definition kind name body)
   (let* ((args (cdr (assq kind kernel-abi)))
          (env (map (lambda (a) (cons a (kernel-arg-type a))) args))
-         (body* (kernel-stmt body env prefix)))
+         (body* (kernel-stmt body env)))
     `(define (,name . ,args)
        ,(if (memq 'tv args) `(let ((t (f64vector-ref tv 0))) ,body*) body*))))
 
@@ -303,54 +302,49 @@
                      (cdr (assq kind kernel-abi))))
       void))
 
-;; Kernels of model name: (values module-text definitions info).
+;; Kernels of model name: (values unit definitions info).
 ;;
-;;   module-text  source of a module for crunch-compile-module (ode-crunch)
-;;                whose (crunch ...) form defines every kernel and which
-;;                installs an alist from kind to kernel.
-;;   definitions  alist from kind to (name . definition), the definitions
-;;                in that module.
+;;   unit         a CRUNCH unit (ode-crunch) named after the model, which
+;;                defines every kernel and the libm declarations they use
+;;   definitions  alist from kind to (name . definition), the kernels'
+;;                local names and definitions in the unit.
 ;;   info         sizes and initial data (see sysdefs->kernel-info), plus
 ;;                (libm . functions) for the c-external libm functions used
-;;                and (prefix . string), the prefix of every kernel name.
-;;
-;; extra-forms and extra-install add further crunch forms and installed
-;; kernels to the module (a stepper calling the rhs kernel, for instance).
-;; driver-forms, when given, is called with the list of the model's kernel
-;; kinds and returns more forms and installed kernels, (values forms
-;; install), for code that depends on which kernels the model has.
-(define (codegen-ODE/Kernels name sim #!key (libs '()) (extra-forms '()) (extra-install '())
-                             (driver-forms #f))
+;;                and (unit . name), the unit's name.
+(define (codegen-ODE/Kernels name sim #!key (libs '()))
   (if (memq 'random libs)
       (error 'codegen-ODE/Kernels "'random is not supported by this backend" name))
   (let* ((sysdefs (codegen-ODE sim libs: libs))
-         (prefix (kernel-prefix name))
-         (libm '()))
-    (let ((defs
-           (parameterize ((kernel-libm-used '()))
-             (let ((ds (map (lambda (k)
-                              (let* ((kind (car k))
-                                     (kname (string->symbol (string-append prefix "_" (symbol->string kind)))))
-                                (cons kind (cons kname (kernel-definition kind kname (cdr k) prefix)))))
-                            (sysdefs->kernels sysdefs))))
-               (set! libm (kernel-libm-used))
-               ds))))
-      (let*-values (((more-forms more-install)
-                     (if driver-forms (driver-forms (map car defs)) (values '() '()))))
-      (let* ((libm-decls (map (lambda (f)
-                                `(define ,(string->symbol (string-append prefix "_" (symbol->string f)))
-                                   (c-external "math.h" ,f ,(if (eq? f 'hypot) '(float float) '(float)) float)))
-                              libm))
-             (text (crunch-module-text
-                    (append libm-decls
-                            (append-map (lambda (d)
-                                          (list (kernel-declaration (car d) (cadr d)) (cddr d)))
-                                        defs)
-                            extra-forms more-forms)
-                    (append (map (lambda (d) (cons (car d) (cadr d))) defs) extra-install more-install))))
-        (values text defs (append (sysdefs->kernel-info sysdefs)
-                                  `((libm . ,libm) (prefix . ,prefix)))))))))
+         (unit-name (kernel-unit-name name))
+         (libm '())
+         (defs
+          (parameterize ((kernel-libm-used '()))
+            (let ((ds (map (lambda (k)
+                             (let* ((kind (car k)) (kname (kernel-local-name kind)))
+                               (cons kind (cons kname (kernel-definition kind kname (cdr k))))))
+                           (sysdefs->kernels sysdefs))))
+              (set! libm (kernel-libm-used))
+              ds)))
+         (libm-decls (map (lambda (f)
+                            `(define ,(kernel-libm-name f)
+                               (c-external "math.h" ,f ,(if (eq? f 'hypot) '(float float) '(float)) float)))
+                          libm))
+         (unit (make-crunch-unit unit-name
+                                 (append libm-decls
+                                         (append-map (lambda (d)
+                                                       (list (kernel-declaration (car d) (cadr d)) (cddr d)))
+                                                     defs)))))
+    (values unit defs (append (sysdefs->kernel-info sysdefs)
+                              `((libm . ,libm) (unit . ,unit-name))))))
 
-;; The prefix of the kernel names of model name.
-(define (kernel-prefix name)
-  (string-append "salt_" kernel-id-placeholder "_" (symbol->string (name/Crunch name))))
+;; The name of the unit of the kernels of model name.
+(define (kernel-unit-name name)
+  (string->symbol (string-append "salt_" (symbol->string (name/Crunch name)))))
+
+;; The local name of the kernel of the given kind in a model's unit.
+(define (kernel-local-name kind)
+  (string->symbol (string-append "kernel_" (symbol->string kind))))
+
+;; The local name of the c-external declaration of libm function f.
+(define (kernel-libm-name f)
+  (string->symbol (string-append "libm_" (symbol->string f))))

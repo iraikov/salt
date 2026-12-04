@@ -75,7 +75,7 @@
          make-flat-step-scheduler make-phase-cycle-scheduler
          step-scheduler->SML step-scheduler->SML-clause step-scheduler->SML-combined
          codegen-ODE/StepSchedulerSML value-none? step-schedule-value->value
-         codegen-ODE/Kernels kernel-id-placeholder kernel-prefix kernel-abi sysdefs->kernels sysdefs->kernel-info
+         codegen-ODE/Kernels kernel-unit-name kernel-local-name kernel-abi sysdefs->kernels sysdefs->kernel-info
          name/Crunch mathop->crunch
 	 )
 

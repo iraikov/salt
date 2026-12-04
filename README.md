@@ -85,12 +85,13 @@ the argument list of each kind of kernel is given by `kernel-abi`.
 compile-model :: NAME * MODEL [backend: compiled | interpreted] [tab: TABLEAU] -> COMPILED-MODEL
 ```
 
-Generates the kernels of a parsed model, together with an explicit
-Runge-Kutta stepper for the tableau `tab` (DOPRI5 by default; generated
-by the ode egg's `tableau->crunch`, calling the model's right-hand side
-directly) and the model's step scheduler compiled with that stepper
-(the ode egg's `step-scheduler->crunch`, salt's event semantics),
-compiles them with csc into one loadable library and loads it.  Compiled libraries are kept in the ode egg's cache directory
+Generates the kernels of a parsed model as a CRUNCH unit and describes
+them to the ode egg as a hybrid CRUNCH model (`make-crunch-hybrid-model`).
+ode then generates an explicit Runge-Kutta stepper for the tableau `tab`
+(DOPRI5 by default), calling the model's right-hand side directly, and
+the model's step scheduler compiled with that stepper (salt's event
+semantics), and compiles them with csc into one loadable library and
+loads it.  Compiled libraries are kept in the ode egg's cache directory
 (`$ODE_KERNEL_CACHE`, else `~/.cache/ode/kernels`, see
 `ode-crunch-cache-directory`), named after a hash of their source, so a
 later process loads them without compiling.  When the compiler fails or

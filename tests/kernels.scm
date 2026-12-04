@@ -157,7 +157,7 @@
   (for-each
    (lambda (entry)
      (let ((name (car entry)) (model (cdr entry)))
-       (receive (text defs info) (codegen-ODE/Kernels name (simcreate (elaborate model)))
+       (receive (unit defs info) (codegen-ODE/Kernels name (simcreate (elaborate model)))
          (test-assert (format "~a: init and rhs kernels" name)
                       (and (assq 'init defs) (assq 'rhs defs)))
          (test (format "~a: a cond kernel exactly when there are conditions" name)
@@ -169,8 +169,8 @@
                       (every (lambda (d)
                                (equal? (cdadr (cddr d)) (cdr (assq (car d) kernel-abi))))
                              defs))
-         (test-assert (format "~a: kernel names carry the id placeholder" name)
-                      (substring-index kernel-id-placeholder text)))))
+         (test-assert (format "~a: every kernel is a local name of the model's unit" name)
+                      (every (lambda (d) (memq (cadr d) (crunch-unit-locals unit))) defs)))))
    test-models))
 
 (test-group "compiled kernels equal interpreted kernels"
