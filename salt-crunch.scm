@@ -251,8 +251,8 @@
                      (loop (+ k 1) st))))))
           ((phase-cycle)
            (let ((eng (if compiled-stepper?
-                          (make-salt-engine hm method abstol: abstol reltol: reltol maxstep: maxstep)
-                          (make-salt-engine hm #f abstol: abstol reltol: reltol maxstep: maxstep
+                          (make-rcl-engine hm method abstol: abstol reltol: reltol maxstep: maxstep)
+                          (make-rcl-engine hm #f abstol: abstol reltol: reltol maxstep: maxstep
                                             stepper: (make-rcl-stepper tab (alist-ref 'n info)
                                                                        (problem-rhs! hm))))))
              (receive (step sch) (make-hybrid-integral hm engine: eng)
