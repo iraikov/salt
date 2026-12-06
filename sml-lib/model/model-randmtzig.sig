@@ -13,6 +13,7 @@ sig
     type model_condition
     type model_response
     type hinterp
+    type step_controller
     
     val n: int
                 
@@ -58,6 +59,9 @@ sig
     val regfun: (event_state * regime_state -> regime_state) option
 
     val interpfun: hinterp
+
+    (* the step-size controller the model is integrated with *)
+    val stepcontroller: step_controller
                        
                                                
 end

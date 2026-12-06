@@ -1,0 +1,15 @@
+(* Build for closed_form_tests.sml -- property tests against
+   closed-form event times (hybrid-semantics-testing-plan.md, section
+   2). Decoupled from harness.mlb's vdp/iaf/iafrefr structural
+   comparison: these tests hand-construct model_stepper/model_condition/
+   model_response values directly, bypassing codegen-ODE and the DSL
+   entirely, so they only need dynamics.mlb itself. Same -mlb-path-var
+   overrides as mlton-check/README.md's harness recipe
+   (DYNAMICS_LIB/STATE_LIB/FINDROOT_LIB/PRINTF_LIB). *)
+
+$(SML_LIB)/basis/basis.mlb
+$(SML_LIB)/basis/unsafe.mlb
+
+$(DYNAMICS_LIB)/dynamics.mlb
+
+closed_form_tests.sml

@@ -1,0 +1,12 @@
+(* Standalone build for dynamics_unit_test.sml -- not part of
+   dynamics.mlb (would pull test-only code into every model build).
+   Requires the same -mlb-path-var overrides as
+   mlton-check/README.md's harness recipe (STATE_LIB, FINDROOT_LIB,
+   PRINTF_LIB). *)
+
+$(SML_LIB)/basis/basis.mlb
+$(SML_LIB)/basis/unsafe.mlb
+
+dynamics.mlb
+
+dynamics_unit_test.sml

@@ -69,11 +69,88 @@ representation aimed at ODE solvers.
 
 
 ```
-codegen-ODE/ML
+codegen-ODE/Kernels :: NAME * SIMRUNTIME -> MODULE-TEXT * DEFINITIONS * INFO
+```
+
+Given a simulation runtime representation, creates the per-point
+kernels of the model (right-hand side, conditions, event responses,
+discrete-state and regime updates, initial values and parameters) as
+CRUNCH source for the embedded compiler of the crunch egg.  Every
+kernel takes numeric vectors (f64vector; s64vector for regime flags);
+the argument list of each kind of kernel is given by `kernel-abi`.
+
+### Compiling and simulating (module salt-crunch)
+
+```
+compile-model :: NAME * MODEL [backend: compiled | interpreted] [tab: TABLEAU] [stepper-kernel: rcl | float] -> COMPILED-MODEL
+```
+
+Generates the kernels of a parsed model as a CRUNCH unit and describes
+them to the ode egg as a hybrid CRUNCH model (`make-crunch-hybrid-model`).
+ode then generates an explicit Runge-Kutta stepper for the tableau `tab`
+(DOPRI5 by default), calling the model's right-hand side directly, and
+the model's step scheduler compiled with that stepper (salt's event
+semantics), and compiles them with csc into one loadable library and
+loads it.  Compiled libraries are kept in the ode egg's cache directory
+(`$ODE_KERNEL_CACHE`, else `~/.cache/ode/kernels`, see
+`ode-crunch-cache-directory`), named after a hash of their source, so a
+later process loads them without compiling.  When the compiler fails or
+is missing, the same code is evaluated by the Scheme interpreter
+instead, with a warning.  The stepper uses the arithmetic of ode's
+`'rcl` kernel by default (rational coefficient lists), or of its
+`'float` kernel with `stepper-kernel: 'float` (floating-point
+coefficients).  Both reuse stages between steps in the same way, and
+the module holds the compiled driver for either.
+
+```
+salt-simulate :: COMPILED-MODEL * TMAX [driver: compiled | phase-cycle | solver] [stepper: compiled | scheme]
+                 [kernel: rcl | float] [controller: rcl | pi | i | FILTER] ...
+```
+
+Simulates the model with salt's event semantics (adaptive DOPRI5
+steps, crossings located on the dense output).  By default the
+compiled driver runs the whole simulation in one call into the
+model's library, recording every state, and reuses its buffers from
+one simulation to the next.  `driver: 'phase-cycle` runs the same
+step scheduler in Scheme (the ode egg's phase-cycle driver, with the
+compiled stepper, or with the ode egg's Scheme stepper given
+`stepper: 'scheme`); all three give the same trajectory bit for bit.
+`driver: 'solver` uses event location in ode's general solver
+instead.
+
+`kernel:` and `controller:` select the stepper arithmetic and the
+step-size controller of the phase-cycle engine (ode's
+`make-phase-cycle-engine`): the `'rcl` or `'float` kernel, and the
+default integral controller (`'rcl`), the PI or I controller, or one
+of Soderlind's digital filters by name (such as `'h211b`), whose error
+history is part of every state.  The compiled driver runs either
+kernel (the one the model was compiled for) with the default
+controller; other choices run on the phase-cycle driver, with the
+compiled stepper when the model was compiled for that kernel.  `on-state` receives every state and its step scheduler;
+`hybrid-state-ref` reads a state's fields (with the compiled driver,
+the recycled buffers `ynext`, `yrsp` and `enext` read as `#f`).
+
+### Standard ML backend (optional)
+
+```
+codegen-ODE/ML :: NAME * SIM [solver: rkdp | fdp | rkoz3 | rkoz4 | rkoz5] [controller: rcl | pi | i | FILTER] ...
 ```    
 
 Given a simulation runtime representation, creates a code
-representation aimed at ODE solvers in the Standard ML language.
+representation aimed at ODE solvers in the Standard ML language, for
+the MLton-based runtime in `sml-lib`.  `solver: 'rkdp` (the default)
+steps with DOPRI5 in rational coefficient list arithmetic
+(`sml-lib/rk/rk.sml`), and `solver: 'fdp` with DOPRI5 in floating-point
+arithmetic (`sml-lib/rk/frk.sml`); both reuse stages between steps, as
+ode's phase-cycle engine does.  The C stepper (`csysname:`) evaluates
+every stage of every step.  `controller:` selects the
+step-size controller of the `dynamics.sml` driver, as
+`Model.stepcontroller`: the default integral controller, the PI or I
+controller, or a digital filter (with DOPRI5 only).  Each choice
+computes the same values as the corresponding kernel and controller of
+ode's phase-cycle engine.  This backend is kept as a
+reference: `mlton-check/` compares it with the step-scheduler printed
+to SML.  It is not used by the default code path or by the tests.
 
 ## Model description language
 
@@ -167,39 +244,36 @@ Equations serve to define differential and algebraic equations.
   )
 
 
-;; A routine to generate and compile Standard ML code 
-(define (compile-model name model #!key (solver 'rk4b) (compile #f) (dir "tests"))
-  (pp model)
+;; Compile the kernels and simulate for 100 time units, printing
+;; the time and state after every step
+(import salt-crunch ode-hybrid)
 
-  (define elab (elaborate model))
-  (print "elaborate is done")
-  (pp elab)
+(define cm (compile-model 'izhfs izhfs))
 
-  (define sim (simcreate elab))
-  (pp sim)
-  (pp (codegen-ODE sim solver))
-  (let* ((sml-path (make-pathname dir (string-append (->string name) ".sml")))
-         (mlb-path (make-pathname dir (string-append (->string name) "_run.mlb")))
-         (port (open-output-file sml-path)))
-    (codegen-ODE/ML sim out: port solver: solver libs: '(interp))
-    (close-output-port port)
-    (if compile
-        (run (mlton -mlb-path-var ,(sprintf "'SALT_HOME ~A'" SALT-DIR)
-                    -mlb-path-var ,(sprintf "'RK_LIB $(SALT_HOME)/sml-lib/rk'")
-                    -mlb-path-var ,(sprintf "'DYNAMICS_LIB $(SALT_HOME)/sml-lib/dynamics'")
-                    ,mlb-path))))
-
-)
-
-(compile-model 'vdp vdp)
-(compile-model 'izhfs izhfs)
-
+(salt-simulate cm 100.0
+  on-state: (lambda (st sch)
+              (print (hybrid-state-ref sch st 'x) " "
+                     (hybrid-state-ref sch st 'y))))
 
 ```
 
 
+## Tests
+
+`chicken-install -test`, or `csi -s run.scm` in `tests/`, runs the test
+suite: elaboration and kernel generation of every model in
+`tests/models.scm`, compiled kernels compared with interpreted kernels
+and with a direct evaluation of the code representation, simulations
+of every model (the compiled driver compared field by field with the
+Scheme driver), and closed-form event times.  No test needs MLton.
+
 ## Version history
 
+- 1.0 : Model kernels, the Runge-Kutta stepper and the step-scheduler
+  driver are generated as CRUNCH and compiled into the running process,
+  using the ode egg; simulations no longer need MLton (the Standard ML
+  backend is kept as an optional reference)
+- 0.30-0.31 : Support for CHICKEN 6
 - 0.22-0.28 : Various refactorings in support of CHICKEN 5
 - 0.21 : Added step size controller
 - 0.20 : Support for precise event time interpolation and adaptive solvers

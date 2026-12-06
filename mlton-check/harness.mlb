@@ -1,0 +1,62 @@
+(* Numeric validation harness .mlb: compiles the real dynamics.sml
+   driver alongside all three step-scheduler->SML-generated <name>_integral
+   functions (Chunk 3/4 of hybrid-machine-ir-plan.md, Phase 1) and one
+   comparison program per model shape (CONT/EVENT/REGIME). Self-contained
+   -- uses explicit relative paths and -mlb-path-var overrides for the
+   *_LIB variables instead of sml-lib/mlb-path-map / SALT_HOME, since the
+   installed $(chicken-home)/share/chicken/salt tree that mechanism
+   expects is not actually populated in this environment (salt.setup's
+   copy-file-to-salt-dir step is not run by the cached chicken-install
+   build script here) -- unrelated to MLton itself. *)
+
+$(SML_LIB)/basis/basis.mlb
+$(SML_LIB)/smlnj-lib/Util/smlnj-lib.mlb
+$(SML_LIB)/basis/unsafe.mlb
+
+harness_utils.sml
+
+$(RK_LIB)/rk.mlb
+$(RK_LIB)/crk.mlb
+$(DYNAMICS_LIB)/dynamics.mlb
+$(PRIOQ_LIB)/prioq.mlb
+
+structure Dynamics = FunctionalHybridDynamics
+open_dynamics.sml
+
+local
+        $(STATE_LIB)/state.sml
+in
+        structure BoolArrayState
+        structure RealArrayState
+end
+
+local
+        $(MODEL_LIB)/model.sig
+        $(MODEL_LIB)/prelude.sml
+in
+        signature MODEL
+        functor ModelPreludeFn
+end
+
+local
+        vdp.sml
+in
+        structure VdpModel = Model
+end
+vdp_step_scheduler.sml
+
+local
+        iaf.sml
+in
+        structure IafModel = Model
+end
+iaf_step_scheduler.sml
+
+local
+        iafrefr.sml
+in
+        structure IafrefrModel = Model
+end
+iafrefr_step_scheduler.sml
+
+harness.sml

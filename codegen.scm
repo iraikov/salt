@@ -200,6 +200,11 @@
   (define (update-edge e dag)
     (update-bucket (car e) (cdr e) dag))
 
+  ;; Adds vertex v to dag unless it already has an entry, so that each
+  ;; vertex has exactly one adjacency list.
+  (define (ensure-vertex v dag)
+    (if (assoc v dag) dag (cons (list v) dag)))
+
   
   (define (fold-reinits lst)
     (let recur ((lst (cdr lst)) (expr (car lst)))
@@ -309,7 +314,7 @@
                (('signal.primop op . args)
                 (fold recur ax args))
                (('getindex 'y index)
-                (if (and (member index asgn-idxs)
+                (if (and (member `(y ,index) asgn-idxs)
                          (not (equal? `(y ,index) myindex)))
                     (append (map 
                              (match-lambda ((index . eqid) eqid))
@@ -382,12 +387,20 @@
                  ))
           
 
-          (eq-dag 
-           (map
-            (match-lambda
-             ((eqid index name rhs)
-              (append (fold-eqids eqid index eq-node-map rhs) (list eqid))))
-            eq-nodes))
+          ;; one adjacency list per equation, with an edge from each
+          ;; equation it reads to the equation itself
+          (eq-dag
+           (let ((dag (map (lambda (node) (list (car node))) eq-nodes)))
+             (for-each
+              (match-lambda
+               ((eqid index name rhs)
+                (for-each (lambda (dep)
+                            (let ((entry (assv dep dag)))
+                              (unless (memv eqid (cdr entry))
+                                (set-cdr! entry (cons eqid (cdr entry))))))
+                          (fold-eqids eqid index eq-node-map rhs))))
+              eq-nodes)
+             dag))
 
           (eq-order (topological-sort eq-dag eq?))
           )
@@ -644,7 +657,7 @@
                             [(('setindex 'dy_out index val) dag) dag]
                             [(('setindex 'y_out index val) dag)
                              (let ((srcs (fold-asgns asgn-idxs val)))
-                               (if (null? srcs) (cons `((y ,index)) dag)
+                               (if (null? srcs) (ensure-vertex `(y ,index) dag)
                                    (fold (lambda (src dag) (update-edge (cons src `(y ,index)) dag))
                                          dag srcs)))]
                             [(('reduceindex 'y_out index val) dag)
@@ -657,7 +670,7 @@
                                                       (fold-asgns asgn-idxs val))))
                                (trace 'codegen-ODE "asgn-dag: reduceindex y_out ~A: val = ~A asgns: ~A~%"
                                       index val (fold-asgns asgn-idxs val))
-                               (if (null? edges) (cons `((y ,index)) dag)
+                               (if (null? edges) (ensure-vertex `(y ,index) dag)
                                    (fold (lambda (e dag) (update-edge e dag))
                                          dag edges)))]
                             [(('reduceindex 'yext_out index val) dag)
@@ -668,7 +681,7 @@
                                                         (cons src `(ext ,index))]
                                                        [src (error 'codegen "unknown node type" src)])
                                                       (fold-asgns asgn-idxs val))))
-                               (if (null? edges) (cons `((ext ,index)) dag)
+                               (if (null? edges) (ensure-vertex `(ext ,index) dag)
                                    (fold (lambda (e dag) (update-edge e dag))
                                          dag edges)))]
                             [eq (error 'codegen "unknown equation type" eq)])
@@ -676,7 +689,7 @@
 
            (trstmt (trace 'codegen-ODE "asgn-dag: ~A~%" asgn-dag))
 
-           (asgn-order (topological-sort asgn-dag eq?))
+           (asgn-order (topological-sort asgn-dag equal?))
 
            (trstmt (trace 'codegen-ODE "asgn-order: ~A~%" asgn-order))
            
@@ -1491,7 +1504,39 @@
 	 ))
 
 
-(define (codegen-ODE/ML name sim #!key (out (current-output-port)) (mod #t) (libs '()) (solver 'rkdp) (csysname #f))
+(define ml-solvers '(rkdp fdp rkoz3 rkoz4 rkoz5))
+
+;; The SML expression of the step-size controller controller of the
+;; dynamics driver, for error estimates of order q: 'rcl (the driver's
+;; default controller), 'pi, 'i, or the name of a digital filter of the
+;; ode egg's ode-control (filter-names).
+(define (controller->ML controller q)
+  (cond ((eq? controller 'rcl) "Dynamics.RclController")
+        ((eq? controller 'pi) (sprintf "Dynamics.pi_controller ~A" q))
+        ((eq? controller 'i) (sprintf "Dynamics.i_controller ~A" q))
+        ((memq controller (filter-names)) (sprintf "Dynamics.filter_controller (~A, \"~A\")" q controller))
+        (else (error 'codegen-ODE/ML "controller must be 'rcl, 'pi, 'i or a filter name" controller))))
+
+;; SML code for the model sim, as structure Model.
+;;
+;;   solver      the stepper: 'rkdp (DOPRI5 in rational coefficient list
+;;               arithmetic, the default), 'fdp (DOPRI5 with
+;;               floating-point coefficients), 'rkoz3, 'rkoz4 or 'rkoz5;
+;;               each reuses stages between steps.
+;;   controller  the step-size controller, as Model.stepcontroller:
+;;               'rcl (the default), or 'pi, 'i or a digital filter name
+;;               (with 'rkdp or 'fdp only).
+;;   csysname    the name of the C right-hand side, for the C stepper
+;;               (DOPRI5, every stage evaluated) in place of solver.
+(define (codegen-ODE/ML name sim #!key (out (current-output-port)) (mod #t) (libs '()) (solver 'rkdp)
+                        (controller 'rcl) (csysname #f))
+
+    (unless (memq solver ml-solvers)
+      (error 'codegen-ODE/ML "unknown solver" solver ml-solvers))
+    (when (and csysname (not (eq? solver 'rkdp)))
+      (error 'codegen-ODE/ML "the C stepper is DOPRI5; use solver 'rkdp with csysname" solver))
+    (unless (or (eq? controller 'rcl) (memq solver '(rkdp fdp)))
+      (error 'codegen-ODE/ML "the PI and filter controllers need solver 'rkdp or 'fdp" solver controller))
 
     (let ((sysdefs (codegen-ODE sim libs: libs)))
 
@@ -1516,7 +1561,7 @@
               ))
        out)
 
-      (if mod (print-fragments (prelude/ML libs: libs solver: solver csysname: csysname) out))
+      (if mod (print-fragments (prelude/ML libs: libs solver: solver controller: controller csysname: csysname) out))
       
       (print-fragments
        (map (match-lambda
@@ -1537,7 +1582,7 @@
       ))
 
 
-(define (prelude/ML  #!key (csysname #f) (solver 'rkdp) (libs '()))
+(define (prelude/ML  #!key (csysname #f) (solver 'rkdp) (controller 'rcl) (libs '()))
 `(
 #<<EOF
 structure ModelPrelude = ModelPreludeFn(val n = n
@@ -1548,20 +1593,20 @@ open ModelPrelude
 
 EOF
 
+(,(sprintf "val stepcontroller = ~A" (controller->ML controller 4)) ,nll)
+
 ,@(if (not csysname)
- (case solver
-   ((rkdp rkoz3 rkoz4 rkoz5)
-    `(
-      (,(sprintf "val make_stepper = make_stepper_~A" solver) ,nll)
-      (,(sprintf "val make_regime_stepper = make_stepper_~A" solver) ,nll)
-      (,(sprintf "val interpfun = interp_ce~A" solver) ,nll)
-      ))
-   (else `(("val make_stepper = make_stepper_rkdp" ,nll)
-           ("val make_regime_stepper = make_stepper_rkdp" ,nll)
-           ("val interpfun = interp_cerkdp" ,nll)
-           ))
-   )
-'())
+  (let ((regime-stepper
+         (lambda (solver)
+           `("fun make_regime_stepper deriv = make_regime_stepper_" ,(symbol->string solver) " (deriv, fn (clos: "
+             ,(if (member 'random libs)
+                  "{p: real array, fld: real array, d: real array, r: bool array, ext: real array, extev: real array, rs: RandomMTZig.state, rszt: RandomMTZig.zt}"
+                  "{p: real array, fld: real array, d: real array, r: bool array, ext: real array, extev: real array}")
+             ") => (#d clos, #r clos))" ,nll))))
+    `((,(sprintf "val make_stepper = make_stepper_~A" solver) ,nll)
+      ,(regime-stepper solver)
+      (,(if (eq? solver 'fdp) "val interpfun = interp_fdp" (sprintf "val interpfun = interp_ce~A" solver)) ,nll)))
+  '())
 
 ,@(if csysname
       `(("open CRungeKutta" ,nll)

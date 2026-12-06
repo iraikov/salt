@@ -1,26 +1,12 @@
  
 ;;
-;; Hybrid dynamical systems modeling.
+;; Hybrid dynamical systems modeling, using a nodal formulation
+;; following Tom Short's Sims.jl and David Broman's thesis (Meta-
+;; Languages and Semantics for Equation-Based Modeling and Simulation,
+;; Linkoping University, 2010). Type elaboration and environment
+;; management follow Andrew Wright's Scheme dynamic type inferencer.
 ;;
 ;; Copyright 2015-2018 Ivan Raikov.
-;;
-;; This implementation follows the work of Tom Short and his Julia
-;; Sims.jl library, which is in turn based on David Broman's MKL
-;; simulator and the work of George Giorgidze and Henrik Nilsson in
-;; functional hybrid modeling.
-;;
-;; Following Sims.jl, a nodal formulation is used based on David
-;; Broman's thesis:
-;; 
-;;   David Broman. Meta-Languages and Semantics for Equation-Based
-;;   Modeling and Simulation. PhD thesis, Thesis No 1333. Department of
-;;   Computer and Information Science, Linköping University, Sweden,
-;;   2010.
-;;   http://www.bromans.com/david/publ/thesis-2010-david-broman.pdf
-;;
-;; The type elaboration and environment management routines are based
-;; on ideas and code from the Scheme dynamic type inferencer by Andrew
-;; Wright.
 ;;
 ;; This program is free software: you can redistribute it and/or
 ;; modify it under the terms of the GNU General Public License as
@@ -75,20 +61,40 @@
          name/ML binding->ML stmt->ML value->ML codegen-ODE/ML
 
          model-time
+
+         value value? V:C V:Var V:Sub V:Fn V:Op V:Ifv V:Rcon V:Rsel
+         binding binding? B:Val
+         stmt stmt? E:Ife E:Let E:Begin E:Set E:Ret E:Noop
+
+         step-scheduler step-scheduler? step-schedule-stmt step-schedule-stmt?
+         step-schedule-phase step-schedule-phase? step-schedule-root step-schedule-root?
+         step-schedule-value step-schedule-value? step-schedule-binding step-schedule-binding?
+         S:Scheduler S:Phase S:Trans S:Act S:Case S:If S:Let S:MatchRoot
+         S:RootBefore S:RootFound S:RootAfter S:RootStep
+         SV:C SV:Var SV:Op SB:Val
+         make-flat-step-scheduler make-phase-cycle-scheduler
+         step-scheduler->SML step-scheduler->SML-clause step-scheduler->SML-combined
+         codegen-ODE/StepSchedulerSML value-none? step-schedule-value->value
+         codegen-ODE/Kernels kernel-unit-name kernel-local-name kernel-abi sysdefs->kernels sysdefs->kernel-info
+         name/Crunch mathop->crunch
 	 )
 
 	(import scheme scheme.base (chicken base)
                 matchable datatype lalr-driver mathh unitconv with-units fmt fmt-c mathh-consts
-                (only srfi-1 first last zip fold fold-right filter filter-map list-tabulate concatenate every delete-duplicates drop-right lset-union)
+                (only srfi-1 first last zip fold fold-right filter filter-map list-tabulate concatenate every delete-duplicates drop-right lset-union take append-map)
                 (only srfi-4 list->s32vector)
                 (only srfi-13 string-null? string-concatenate string-map string<)
 		(only (chicken string) ->string conc)
                 (only (chicken sort) sort topological-sort)
                 (only (chicken format) fprintf sprintf)
                 (only (chicken pretty-print) pp)
-                (only (chicken port) with-output-to-port port-position port-name)
+                (only (chicken port) with-output-to-port port-position port-name call-with-output-string)
                 (only (chicken condition) print-error-message)
                 (chicken memory representation)
+                (prefix wl-pprint wl:)
+                ode-crunch
+                ode-step-scheduler
+                (only ode-control filter-names)
 		)
 
 
@@ -96,6 +102,9 @@
 (include "parser.scm")
 (include "env.scm")
 (include "codegen.scm")
+(include "step-scheduler-codegen.scm")
+(include "crunch.scm")
+(include "kernels.scm")
 
 
 (define (s+ . rst) (string-concatenate (map ->string rst)))
@@ -726,13 +735,9 @@
   
 
 
-;; A representation of a flattened model, normally created with
-;; `elaborate(model)`. The code generation procedures take an
-;; elaborated model as input.
-;;
-;; Contains the hierarchical equations, flattened equations, flattened
-;; initial equations, events, event response functions, and a map of
-;; nodes.
+;; A flattened model, produced by `elaborate`. Holds the hierarchical
+;; and flattened equations, initial equations, events, event responses,
+;; and a node map; code generation takes this as input.
 
 
 (define-record-type equation-set
@@ -1048,8 +1053,8 @@
      ))
   )
 
-;; Merge the equations of the particular regime into the main list of
-;; equations with the requisite conditionals.
+;; Merges a regime's equations into the main list, guarded by
+;; conditionals.
 (define (merge-regime-eq name regime-eq equations env-stack)
   (d 'merge-regime-eq "regime-eq = ~A~%equations = ~A~%" regime-eq equations)
   (match-let ((($ salt#equation s expr) regime-eq))
@@ -1090,18 +1095,13 @@
   ))
   
 
-;;
-;; Equation elaboration (flattening)
-;;
-;; The main steps in flattening are:
-;;
-;; Creates a name resolution environment (parameters,fields,externals,constants,variables,functions).
-;; Replaces fixed initial values.
-;; Flattens models and populates equation, definition, function lists.
-;; Pulls out initial equations and populate initial list.
-;; Pulls out event definitions and populates event list.
-;; Handle structural events.
-;;
+;; Equation elaboration (flattening). Main steps:
+;;  - build a name-resolution environment (parameters, fields,
+;;    externals, constants, variables, functions)
+;;  - replace fixed initial values
+;;  - flatten models into equation, definition, and function lists
+;;  - pull out initial equations and event definitions
+;;  - handle structural events
 
 
 (define (elaborate model)
