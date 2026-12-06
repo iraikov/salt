@@ -97,7 +97,18 @@ val maxstep = ref 0.5
 datatype ('a, 'b) either = Left of 'a | Right of 'b
 datatype ('a, 'b, 'c) ternary = Near of 'a | Mid of 'b | Far of 'c
 
-type controller_state' = {h: real, cst: real, r: real, tevent: real}
+(* The error history of a controller of the PI or digital filter
+   family (see step_controller): for a PI controller, the error norm of
+   the last accepted step; for a filter, the error measures c1, c2 and
+   the step-size ratios rho1, rho2 of the last two accepted steps; for
+   both, whether the last attempt was rejected.  NoHistory is a fresh
+   history; the rcl controller (controller) keeps none. *)
+datatype controller_history =
+         NoHistory
+       | PIHistory of {err_prev: real, after_reject: bool}
+       | FilterHistory of {c1: real, c2: real, rho1: real, rho2: real, after_reject: bool}
+
+type controller_state' = {h: real, cst: real, r: real, tevent: real, hist: controller_history}
 type controller_state = (controller_state', controller_state') either
 
 fun controller_h (x: controller_state as Left {h,...}) = h
@@ -114,14 +125,14 @@ fun controller_tevent (x: controller_state as Left {tevent,...}) = tevent
 
 
 
-fun controller_update_h (Left {h,cst,r,tevent},h') =
+fun controller_update_h (Left {h,cst,r,tevent,hist},h') =
   (if h' < float_eps
    then raise Fail ("controller_update_h: new h = (" ^ (Real.toString h') ^ ") < float_eps")
-   else Left {h=min(h,h'),cst=cst,r=r,tevent=tevent})
-  | controller_update_h (Right {h,cst,r,tevent},h') =
+   else Left {h=min(h,h'),cst=cst,r=r,tevent=tevent,hist=hist})
+  | controller_update_h (Right {h,cst,r,tevent,hist},h') =
     (if h' < float_eps
      then raise Fail ("controller_update_h: new h (" ^ (Real.toString h') ^ ") < float_eps")
-     else Right {h=min(h,h'),cst=cst,r=r,tevent=tevent})
+     else Right {h=min(h,h'),cst=cst,r=r,tevent=tevent,hist=hist})
 
 
 
@@ -199,6 +210,9 @@ fun vfoldi2 f init (v1,v2) =
     end
 
 
+(* After an event: the next step is at most half the smallest decrease
+   of any threshold between ev and ev', and the controller's error
+   history starts afresh. *)
 fun controller_update_event (st, ev, ev') =
   let
       val tevent'  = vfoldi2 (fn(i,a,b,ax) => let val d = a-b
@@ -211,10 +225,10 @@ fun controller_update_event (st, ev, ev') =
       val _ = if debug then Printf.printf `"controller_update_event: tevent' = "R `" h' = "R `"\n" $ tevent' h' else ()
   in
       case st of
-          Left {h,cst,r,tevent} =>
-          Left{h=h',cst=cst,r=r,tevent=tevent'}
-        | Right {h,cst,r,tevent} =>
-          Right{h=h',cst=cst,r=r,tevent=tevent'}
+          Left {h,cst,r,tevent,...} =>
+          Left{h=h',cst=cst,r=r,tevent=tevent',hist=NoHistory}
+        | Right {h,cst,r,tevent,...} =>
+          Right{h=h',cst=cst,r=r,tevent=tevent',hist=NoHistory}
   end
 
 fun error_norm (xs) =
@@ -236,8 +250,8 @@ fun controller (abstol,reltol) (h,ys,yps,es,prev) =
       val cerr   = error_norm es
       val (cst_prev, h_prev, r_prev, tevent_prev) =
           case prev of
-              Left {h=h_prev, cst=cst_prev, r=r_prev, tevent=tevent_prev}  => (cst_prev, h_prev, r_prev, tevent_prev)
-           |  Right {h=h_prev, cst=cst_prev, r=r_prev, tevent=tevent_prev} => (cst_prev, h_prev, r_prev, tevent_prev)
+              Left {h=h_prev, cst=cst_prev, r=r_prev, tevent=tevent_prev, ...}  => (cst_prev, h_prev, r_prev, tevent_prev)
+           |  Right {h=h_prev, cst=cst_prev, r=r_prev, tevent=tevent_prev, ...} => (cst_prev, h_prev, r_prev, tevent_prev)
   in
       if cerr > 1.0
       then
@@ -254,7 +268,7 @@ fun controller (abstol,reltol) (h,ys,yps,es,prev) =
                       then Printf.printf `"controller: step rejected: cerr = "R `" ratio = "R `" h_next = "R  `"\n" $ cerr ratio h_next
                       else ()
           in
-              Left {h=h_next, cst=cerr_prev, r=cerr, tevent=tevent_prev}
+              Left {h=h_next, cst=cerr_prev, r=cerr, tevent=tevent_prev, hist=NoHistory}
           end
       else
           (* step accepted *)
@@ -268,13 +282,151 @@ fun controller (abstol,reltol) (h,ys,yps,es,prev) =
                       then Printf.printf `"controller: step accepted: abstol = "R `" cerr = "R `" ratio = "R `" h_next = "R  `"\n" $ abstol cerr ratio h_next
                       else ()
           in
-              Right {h=h_next, cst=cerr_prev, r=cerr, tevent=tevent_prev}
+              Right {h=h_next, cst=cerr_prev, r=cerr, tevent=tevent_prev, hist=NoHistory}
           end)
   end
 
 
 
 (* Compensated summation *)
+(* Step-size controllers of the PI and digital filter families, with the
+   arithmetic of the ode egg's controllers (ode-control), in the same
+   order.  The PI controller proposes
+
+     h_new = h * clip(safety * err^(-alpha) * err_prev^beta)
+
+   clipped to [facmin, facmax], and to at most 1 after a rejection.  A
+   digital filter, with c_j = (1/err_j)^(1/k) for the current step and
+   the two accepted steps before it, and rho_1, rho_2 the step-size
+   ratios it proposed after those steps, proposes
+
+     h_new = h * limit(safety * c_0^b1 c_1^b2 c_2^b3 rho_1^(-a2) rho_2^(-a3))
+
+   with the coefficients (k b1, k b2, k b3, a2, a3) of the filter; the
+   step after a rejection never grows, and a rejected step is retried
+   with limit(safety * c_0), capped at 1.  limit is the smooth limiter
+   1 + kappa atan((x - 1)/kappa), or clipping to [facmin, facmax]. *)
+datatype step_controller =
+         RclController
+       | PIController of {alpha: real, beta: real, safety: real, facmin: real, facmax: real}
+       | FilterController of {k: real, kb1: real, kb2: real, kb3: real, a2: real, a3: real,
+                              smooth: bool, kappa: real, safety: real, facmin: real, facmax: real}
+
+(* The controller of the adaptive steppers; by default RclController, the rcl controller (controller). *)
+val step_controller = ref RclController
+
+(* The PI and I controllers for error estimates of order q. *)
+fun pi_controller q =
+    let val k = Real.fromInt (Int.+ (q, 1))
+    in PIController {alpha = 0.7 / k, beta = 0.4 / k, safety = 0.9, facmin = 0.2, facmax = 10.0} end
+fun i_controller q =
+    let val k = Real.fromInt (Int.+ (q, 1))
+    in PIController {alpha = 1.0 / k, beta = 0.0, safety = 0.9, facmin = 0.2, facmax = 10.0} end
+
+(* The digital filters by name, as (scale, (kb1, kb2, kb3), (a2, a3)):
+   each coefficient is the integer divided by scale. *)
+val filter_table =
+    [("basic",   (1,  (1, 0, 0),   (0, 0))),
+     ("pi30",    (3,  (1, 0, 0),   (0, 0))),
+     ("pi42",    (5,  (3, ~1, 0),  (0, 0))),
+     ("pi33",    (3,  (2, ~1, 0),  (0, 0))),
+     ("pi34",    (10, (7, ~4, 0),  (0, 0))),
+     ("pc11",    (1,  (2, ~1, 0),  (~1, 0))),
+     ("pc47",    (10, (11, ~7, 0), (~10, 0))),
+     ("pc36",    (10, (9, ~6, 0),  (~10, 0))),
+     ("h0211",   (2,  (1, 1, 0),   (1, 0))),
+     ("h211b",   (4,  (1, 1, 0),   (1, 0))),
+     ("h211pi",  (6,  (1, 1, 0),   (0, 0))),
+     ("h0312",   (4,  (1, 2, 1),   (3, 1))),
+     ("h312b",   (8,  (1, 2, 1),   (3, 1))),
+     ("h312pid", (18, (1, 2, 1),   (0, 0))),
+     ("h0321",   (4,  (5, 2, ~3),  (~1, ~3))),
+     ("h321",    (18, (6, 1, ~5),  (~15, ~3)))]
+
+(* The digital filter controller of the named filter, for error
+   estimates of order q, with the smooth limiter (kappa 1). *)
+fun filter_controller (q, name) =
+    case List.find (fn (n, _) => n = name) filter_table of
+        NONE => raise Fail ("filter_controller: unknown filter " ^ name)
+      | SOME (_, (scale, (kb1, kb2, kb3), (a2, a3))) =>
+        let val sc = Real.fromInt scale
+            fun co x = Real.fromInt x / sc
+        in
+            FilterController {k = Real.fromInt (Int.+ (q, 1)),
+                              kb1 = co kb1, kb2 = co kb2, kb3 = co kb3, a2 = co a2, a3 = co a3,
+                              smooth = true, kappa = 1.0, safety = 0.9, facmin = 0.2, facmax = 10.0}
+        end
+
+(* The step size proposed after a step of size h with error norm err,
+   accepted or not, from history hist; returns it with the new
+   history. *)
+fun controller_propose (PIController {alpha, beta, safety, facmin, facmax}, hist, h, err, accepted) =
+    let
+        val (err_prev, after_reject) =
+            case hist of PIHistory {err_prev, after_reject} => (err_prev, after_reject)
+                       | _ => (1.0, false)
+        val e   = Real.max (err, 1E~10)
+        val fac = safety * (Math.pow (e, ~ alpha) * Math.pow (err_prev, beta))
+        val hi  = if after_reject orelse not accepted then Real.min (1.0, facmax) else facmax
+        val fac = Real.min (hi, Real.max (facmin, fac))
+        val hist' = if accepted
+                    then PIHistory {err_prev = Real.max (err, 1E~4), after_reject = false}
+                    else PIHistory {err_prev = err_prev, after_reject = true}
+    in
+        (h * fac, hist')
+    end
+  | controller_propose (FilterController {k, kb1, kb2, kb3, a2, a3, smooth, kappa, safety, facmin, facmax},
+                        hist, h, err, accepted) =
+    let
+        val (c1, c2, rho1, rho2, after_reject) =
+            case hist of FilterHistory {c1, c2, rho1, rho2, after_reject} => (c1, c2, rho1, rho2, after_reject)
+                       | _ => (1.0, 1.0, 1.0, 1.0, false)
+        fun limit x = if smooth
+                      then 1.0 + kappa * Math.atan ((x - 1.0) / kappa)
+                      else Real.min (facmax, Real.max (facmin, x))
+        val c0 = Math.pow (1.0 / Real.max (err, 1E~10), 1.0 / k)
+    in
+        if accepted
+        then
+            let
+                val rho = Math.pow (c0, kb1) * Math.pow (c1, kb2) * Math.pow (c2, kb3) *
+                          Math.pow (rho1, ~ a2) * Math.pow (rho2, ~ a3)
+                val fac = limit (safety * rho)
+                val fac = if after_reject then Real.min (fac, 1.0) else fac
+            in
+                (h * fac, FilterHistory {c1 = c0, c2 = c1, rho1 = fac, rho2 = rho1, after_reject = false})
+            end
+        else
+            (h * Real.min (1.0, limit (safety * c0)),
+             FilterHistory {c1 = c1, c2 = c2, rho1 = rho1, rho2 = rho2, after_reject = true})
+    end
+  | controller_propose (RclController, _, _, _, _) =
+    raise Fail "controller_propose: the rcl controller keeps no history"
+
+(* The controller state after a step of size h with scaled error
+   estimate es, for a controller ctl of the PI or filter family: the
+   step is accepted when the root mean square of es is at most 1, and
+   ctl, given the history in prev, proposes the next step size, bounded
+   by maxstep above and float_eps below. *)
+fun history_controller (ctl, es, h, prev: controller_state) =
+    let
+        val cerr = error_norm es
+        val accepted = not (cerr > 1.0)
+        val (hist, tevent) = case prev of Left {hist, tevent, ...} => (hist, tevent)
+                                        | Right {hist, tevent, ...} => (hist, tevent)
+        val (hp, hist') = controller_propose (ctl, hist, h, cerr, accepted)
+        val h_next = Real.max (Real.min (hp, !maxstep), float_eps)
+        val st = {h = h_next, cst = cerr, r = cerr, tevent = tevent, hist = hist'}
+    in
+        if accepted then Right st else Left st
+    end
+
+(* The selected controller (step_controller) after a step. *)
+fun step_control tols (h, ys, yps, es, prev) =
+    case !step_controller of
+        RclController => controller tols (h, ys, yps, es, prev)
+      | ctl => history_controller (ctl, es, h, prev)
+
 fun csum (x, cx, h) =
   let
       val dx  = h + cx
@@ -398,7 +550,7 @@ fun adaptive_regime_stepper stepper =
                 case !abstol of
                     SOME tolv =>
                     let
-                        val cst' = controller (tolv, getOpt(!reltol,1.0)) (h,ys',w,err,cst)
+                        val cst' = step_control (tolv, getOpt(!reltol,1.0)) (h,ys',w,err,cst)
                     in
                         (* on acceptance, return the step size actually used *)
                         case cst' of
@@ -426,7 +578,7 @@ fun adaptive_stepper stepper =
                     case !abstol of
                         SOME tolv =>
                         let
-                            val cst' = controller (tolv, getOpt(!reltol,1.0)) (h,ys',w,err,cst)
+                            val cst' = step_control (tolv, getOpt(!reltol,1.0)) (h,ys',w,err,cst)
                         in
                             (* on acceptance, return the step size actually used *)
                             case cst' of

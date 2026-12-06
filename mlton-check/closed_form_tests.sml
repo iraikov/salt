@@ -48,7 +48,7 @@ fun closeEnough (actual, expected) = Real.abs (actual - expected) <= tol expecte
 val ext : real array = Array.fromList []
 val extev : real array = Array.fromList []
 
-fun mkController h = D.Right {h = h, cst = h, r = 0.0, tevent = Real.posInf}
+fun mkController h = D.Right {h = h, cst = h, r = 0.0, tevent = Real.posInf, hist = D.NoHistory}
 
 (* ================= EVENT shape (EventStepper) ================= *)
 

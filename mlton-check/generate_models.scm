@@ -1,5 +1,6 @@
-;;;; Regenerates mlton-check/{vdp,iaf,iafrefr}.sml and
-;;;; mlton-check/{vdp,iaf,iafrefr}_step_scheduler.sml from the current salt
+;;;; Regenerates mlton-check/{vdp,iaf,iafrefr,forced}.sml,
+;;;; mlton-check/{vdp,iaf,iafrefr,forced}_fdp.sml (with the floating-point DOPRI5
+;;;; stepper) and mlton-check/{vdp,iaf,iafrefr,forced}_step_scheduler.sml from the current salt
 ;;;; codegen.scm/step-scheduler.scm. Run from the repo root:
 ;;;;
 ;;;;   /home/igr/bin/chicken6/bin/csi -s mlton-check/generate_models.scm
@@ -22,7 +23,14 @@
     (let ((p (open-output-file scheduler-path)))
       (codegen-ODE/StepSchedulerSML name sim out: p)
       (close-output-port p))
-    (print "generated " sml-path " and " scheduler-path)))
+    (print "generated " sml-path " and " scheduler-path)
+    ;; the same model with the floating-point DOPRI5 stepper, for the oracle of
+    ;; the ode egg's engine options
+    (let* ((fdp-path (string-append "mlton-check/" (symbol->string name) "_fdp.sml"))
+           (p (open-output-file fdp-path)))
+      (codegen-ODE/ML name sim out: p libs: '() solver: 'fdp)
+      (close-output-port p)
+      (print "generated " fdp-path))))
 
 ;; Van der Pol oscillator (CONT)
 (define vdp
@@ -91,6 +99,31 @@
      )
    ))
 
+;; Leaky integrate-and-fire neuron with a sinusoidal input current
+;; (EVENT; the right-hand side depends on t)
+(define forced
+  (parse
+   `(
+     (define Isyn = parameter 20.0)
+     (define Iamp = parameter 10.0)
+     (define omega = parameter 0.5)
+     (define gL   = parameter 0.2)
+     (define vL   = parameter -70.0)
+     (define C    = parameter 1.0)
+     (define theta  = parameter 25.0)
+     (define vreset = parameter -65.0)
+
+     (define v = unknown vreset)
+
+     ((der(v)) = ( ((- gL) * (v - vL)) + Isyn + (Iamp * sin(omega * t))) / C)
+
+     (event (v - theta)
+            ((v := vreset))
+            )
+     )
+   ))
+
 (gen 'vdp vdp)
 (gen 'iaf iaf)
 (gen 'iafrefr iafrefr)
+(gen 'forced forced)

@@ -23,8 +23,11 @@
  *
  * e_{n+1} = h sum_{i=1}^s d_i k_i
  *
- * adaptive solvers with interpolation (CERK):
+ * adaptive solvers with interpolation (CERK), reusing stages between
+ * steps (see core3); the _dr variants also take the discrete state and
+ * regime flags of a hybrid model:
  *	cerkoz3, cerkoz4, cerkoz5, cerkdp
+ *	cerkoz3_dr, cerkoz4_dr, cerkoz5_dr, cerkdp_dr
  *
  * auxiliary non-adaptive solvers (error estimators from the adaptive ones):
  *	rkoz3_aux, rkoz4_aux, rkoz5_aux, rkdp_aux
@@ -40,6 +43,7 @@ sig
   val sum   : state * state * state -> state
   val mul   : state * state * state -> state
   val apply : (real -> real) * state * state -> state
+  val equal : state * state -> bool
   val show : state -> string
 end
 
@@ -159,6 +163,12 @@ fun ratToRCL [] = (1.0, [])
 (* ratToRCLs :: [[rational]] -> [RCL] *)
 val ratToRCLs = fn x => map ratToRCL x
 
+(* Whether two RCLs are the same coefficient list (as in Uwe
+   Hollerbach's rungekutta package). *)
+fun rclEq ((d1,ns1),(d2,ns2)) =
+    (Real.== (d1,d2)) andalso (List.length ns1 = List.length ns2) andalso
+    (ListPair.all (fn(x,y) => Real.==(x,y)) (ns1,ns2))
+
 (* ratToReals :: [rational] -> [real] *)
 val ratToReals = fn x => map fromRational x
 
@@ -194,9 +204,10 @@ fun k_sum (h, (d,ns), ks, (t1, t2, t3)) =
     end
 
 
-(* Helper function to generate a list of K_i *)
+(* Helper function to generate a list of K_i; k1 is SOME stage to use
+   as the first one in place of evaluating it, or NONE. *)
 
-fun gen_ks (der_fn, h, (tn,yn), cl, al, ts1, ts2, ts3) =
+fun gen_ks (der_fn, h, (tn,yn), k1, cl, al, ts1, ts2, ts3) =
   let
       fun fder (tn,c,h,y,v) = der_fn (tn + c*h, y, v)
                                      
@@ -205,10 +216,11 @@ fun gen_ks (der_fn, h, (tn,yn), cl, al, ts1, ts2, ts3) =
           let
 	      (* ks holds the stages newest first; row a of the Butcher
 	         matrix is in stage order, so k_sum receives them reversed *)
-	      val yn1 = if (List.null ks) then yn else sum (yn, k_sum (h,a,List.rev ks,ts3), t1)
-              val k1  = fder (tn,c,h,yn1,t2)
+              val k = if List.null ks
+                      then (case k1 of SOME k => k | NONE => fder (tn,c,h,yn,t2))
+                      else fder (tn,c,h,sum (yn, k_sum (h,a,List.rev ks,ts3), t1),t2)
           in
-              gen_ks0 (k1::ks, cs, ar, ts1, ts2, ts3)
+              gen_ks0 (k::ks, cs, ar, ts1, ts2, ts3)
           end
         | gen_ks0 (ks,_,_,_,_,_) =
           raise Fail "RungeKutta.k_sum: insufficient arguments"
@@ -310,7 +322,7 @@ fun core1 (cl: real list, al: RCL list, bl: RCL) =
 	 fn (h: real) =>
 	    fn (old as (tn,yn: state,yout: state)) =>
                   let
-                      val ks  = gen_ks (der_fn, h, (tn,yn), cl, al, ts1, ts2, ts3)
+                      val ks  = gen_ks (der_fn, h, (tn,yn), NONE, cl, al, ts1, ts2, ts3)
                   in
                       sum (yn, k_sum (h, bl, ks, tys), yout)
                   end
@@ -343,7 +355,7 @@ fun core2 (cl: real list, al: RCL list, bl: RCL, dl: RCL) =
          fn (abstol: real, reltol: real, h: real) =>
             fn (old as (tn,yn: state, yout: state)) =>
                let
-                   val ks    = gen_ks (der_fn, h, (tn,yn), cl, al, ts1, ts2, ts3)
+                   val ks    = gen_ks (der_fn, h, (tn,yn), NONE, cl, al, ts1, ts2, ts3)
                    val yn1   = sum (yn, k_sum (h, bl, ks, tys), yout)
                    val yp1   = List.last ks
                    val yscal = apply(fn(x) => 1.0/(abstol+x+1.0E~30),
@@ -359,13 +371,42 @@ fun core2 (cl: real list, al: RCL list, bl: RCL, dl: RCL) =
 
 (* Core routine for constructing continuous (CERK) methods.  It
    returns a triple (ynew,enew,w), where w are the interpolation
-   coefficients for this timestep. *)
+   coefficients for this timestep.  enew and the states in w are work
+   states of the stepper, overwritten by its next call.
+
+   The stepper reuses stages of its last call, by the rule of the ode
+   egg's phase-cycle engine: a retry of the last call (same time, state,
+   discrete state d and regime flags r) reuses its first stage; a step
+   from the result of the last call (same state, d and r) starts from its
+   last stage when the method is first-same-as-last (the coefficient
+   list of the last row of A is that of b, so that the last stage is f
+   at the new solution); any other step evaluates every stage.  d and r
+   decide only which stages are reused; the right-hand side reads them
+   itself.  The first stage is copied into a state of the stepper, so
+   the last stage is never overwritten while it is in use. *)
 
 type stepper3 = (real * state * state -> state) -> 
 		real * real * real -> (real * state * state) ->
                 (state * state * state list)
 
-fun core3 (cl: real list, al: RCL list, bl: RCL, dl: RCL, wl: RCL list) =
+(* A stepper3 that is also given the discrete state and regime flags. *)
+type stepper3_dr = (real * state * state -> state) -> (real array * bool array) ->
+		   real * real * real -> (real * state * state) ->
+                   (state * state * state list)
+
+fun reals_equal (a: real array, b: real array) =
+    Array.length a = Array.length b andalso
+    let val n = Array.length a
+        fun loop i = i = n orelse (Real.== (Array.sub (a, i), Array.sub (b, i)) andalso loop (i + 1))
+    in loop 0 end
+
+fun bools_equal (a: bool array, b: bool array) =
+    Array.length a = Array.length b andalso
+    let val n = Array.length a
+        fun loop i = i = n orelse (Array.sub (a, i) = Array.sub (b, i) andalso loop (i + 1))
+    in loop 0 end
+
+fun core3 (cl: real list, al: RCL list, bl: RCL, dl: RCL, wl: RCL list) : stepper3_dr =
   let
       val ts1   = List.tabulate (List.length cl, fn (i) => state())
       val ts2   = List.tabulate (List.length cl, fn (i) => state())
@@ -377,24 +418,54 @@ fun core3 (cl: real list, al: RCL list, bl: RCL, dl: RCL, wl: RCL list) =
       val err   = state()
       val yscal = state()
       val tysc  = state()
+      val fsal  = rclEq (bl, List.last al)
+      (* the last call: whether there was one, its start time, start
+         state, result, discrete state, regime flags and stages *)
+      val called = ref false
+      val mx     = ref 0.0
+      val my0    = ref (state())
+      val my1    = ref (state())
+      val md     = ref (Array.array (0, 0.0))
+      val mr     = ref (Array.array (0, false))
+      val mks    = ref ([]: state list)
+      fun first_stage (tn, yn, d, r) =
+          if not (!called) then NONE
+          else if Real.== (tn, !mx) andalso equal (yn, !my0) andalso
+                  reals_equal (d, !md) andalso bools_equal (r, !mr)
+          then SOME (List.hd (!mks))
+          else if fsal andalso equal (yn, !my1) andalso
+                  reals_equal (d, !md) andalso bools_equal (r, !mr)
+          then SOME (copy (List.last (!mks), List.hd ts2))
+          else NONE
   in
       fn (der_fn: real * state * state -> state) =>
-	 fn (abstol: real, reltol: real, h: real) =>
-	    fn (old as (tn,yn: state,yout: state)) =>
-               let
-                   val ks    = gen_ks (der_fn, h, (tn,yn), cl, al, ts1, ts2, ts3)
-                   val yn1   = sum (yn, k_sum (h, bl, ks, tys), yout)
-                   val yp1   = List.last ks
-                   val yscal = apply(fn(x) => 1.0/(abstol+x+1.0E~30),
-                                     scale(reltol, apply(Real.abs, yp1, tysc), yscal),
-                                     yscal)
+         fn (d: real array, r: bool array) =>
+	    fn (abstol: real, reltol: real, h: real) =>
+	       fn (old as (tn,yn: state,yout: state)) =>
+                  let
+                      val k1    = first_stage (tn, yn, d, r)
+                      val ks    = gen_ks (der_fn, h, (tn,yn), k1, cl, al, ts1, ts2, ts3)
+                      val yn1   = sum (yn, k_sum (h, bl, ks, tys), yout)
+                      val ()    = (called := true; mx := tn;
+                                   my0 := copy (yn, !my0); my1 := copy (yn1, !my1);
+                                   md := Array.tabulate (Array.length d, fn i => Array.sub (d, i));
+                                   mr := Array.tabulate (Array.length r, fn i => Array.sub (r, i));
+                                   mks := ks)
+                      val yp1   = List.last ks
+                      val yscal = apply(fn(x) => 1.0/(abstol+x+1.0E~30),
+                                        scale(reltol, apply(Real.abs, yp1, tysc), yscal),
+                                        yscal)
                                                                        
-                   val err1 = mul(k_sum (h, dl, ks, (err,te1,te2)), yscal, err)
-                   (*val _ = putStrLn("## err1 = " ^ (show err1) ^ " yscal = " ^ (show yscal) ^ " yn1 = " ^ (show yn1) ^ " yp1 = " ^ (show yp1))*)
-               in
-                   (yn1, err1, ks)
-               end
+                      val err1 = mul(k_sum (h, dl, ks, (err,te1,te2)), yscal, err)
+                  in
+                      (yn1, err1, ks)
+                  end
   end
+
+(* A stepper of core3 for a model without discrete state or regimes. *)
+fun no_discrete (stepper: stepper3_dr) : stepper3 =
+    let val d = Array.array (0, 0.0) val r = Array.array (0, false)
+    in fn der_fn => stepper der_fn (d, r) end
 
 (* Helper routines to show the internal tables *)
 
@@ -450,7 +521,8 @@ val ws_oz = ratToRCLs [[RAT 1, ~65//48, 41//72],
                        [RAT 0, 125//128, ~125//192],
                        [RAT 0, RAT ~1, RAT 1]]
 
-val cerkoz3: stepper3  = core3 (cs_oz, as_oz, bs_oz, ds_oz, ws_oz)
+val cerkoz3_dr: stepper3_dr = core3 (cs_oz, as_oz, bs_oz, ds_oz, ws_oz)
+val cerkoz3: stepper3 = no_discrete cerkoz3_dr
 val show_cerkoz3 = rk_show3 ("Continuous Owren-Zennaro 3(2)", cs_oz, as_oz, bs_oz, ds_oz, ws_oz)
 val interp_cerkoz3: hinterp = hinterp ws_oz
 
@@ -481,7 +553,8 @@ val ws_oz4 = ratToRCLs [[RAT 1, ~104217//37466, 1806901//618189, ~866577//824252
                         [RAT 0, ~1522125//762944, 982125//190736, ~624375//217984],
                         [RAT 0, 165//131, ~461//131, 296//131]]
 
-val cerkoz4: stepper3  = core3 (cs_oz4, as_oz4, bs_oz4, ds_oz4, ws_oz4)
+val cerkoz4_dr: stepper3_dr = core3 (cs_oz4, as_oz4, bs_oz4, ds_oz4, ws_oz4)
+val cerkoz4: stepper3 = no_discrete cerkoz4_dr
 val show_cerkoz4 = rk_show3 ("Continuous Owren-Zennaro 4(3)", cs_oz4, as_oz4, bs_oz4, ds_oz4, ws_oz4)
 val interp_cerkoz4: hinterp = hinterp ws_oz4
 
@@ -517,7 +590,8 @@ val ws_oz5 = ratToRCLs [[RAT 1, ~3292//819, 17893//2457, ~4969//819, 596//315],
                         [RAT 0, 18048//5915, ~637696//53235, 96256//5915, ~48128//6825],
                         [RAT 0, ~18//13, 75//13, ~109//13, RAT 4]]
 
-val cerkoz5: stepper3  = core3 (cs_oz5, as_oz5, bs_oz5, ds_oz5, ws_oz5)
+val cerkoz5_dr: stepper3_dr = core3 (cs_oz5, as_oz5, bs_oz5, ds_oz5, ws_oz5)
+val cerkoz5: stepper3 = no_discrete cerkoz5_dr
 val show_cerkoz5 = rk_show3 ("Continuous Owren-Zennaro 5(4)", cs_oz5, as_oz5, bs_oz5, ds_oz5, ws_oz5)
 val interp_cerkoz5: hinterp = hinterp ws_oz5
 
@@ -549,7 +623,8 @@ val ws_dp = ratToRCLs [[RAT 1, ~1337//480, 1039//360, ~1163//1152],
                        [RAT 0, 33//35, ~319//105, 187//84]]
                                                          
 
-val cerkdp: stepper3  = core3 (cs_dp, as_dp, bs_dp, ds_dp, ws_dp)
+val cerkdp_dr: stepper3_dr = core3 (cs_dp, as_dp, bs_dp, ds_dp, ws_dp)
+val cerkdp: stepper3 = no_discrete cerkdp_dr
 val show_cerkdp = rk_show3 ("Continuous Dormand-Prince 5(4)", cs_dp, as_dp, bs_dp, ds_dp, ws_dp)
 val interp_cerkdp: hinterp = hinterp ws_dp
 

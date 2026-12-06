@@ -16,6 +16,7 @@ fun sum (a,b,y) = Real.+(a,b)
 fun scale  (a,b,y) = Real.* (a,b)
 fun mul (a,b,y) = Real.*(a,b)
 fun apply (f,x,y) = f(x)
+fun equal (a,b) = Real.== (a,b)
 val show = Real.toString
 
 end

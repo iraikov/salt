@@ -154,7 +154,7 @@ fun test_fixthr () =
    remainder after a crossing). *)
 fun test_controller () =
     let
-        val prev = D.Right {h = 0.4, cst = 0.4, r = 0.0, tevent = Real.posInf}
+        val prev = D.Right {h = 0.4, cst = 0.4, r = 0.0, tevent = Real.posInf, hist = D.NoHistory}
         val h = 0.001
         val y = arr [0.0]
         val expected = 0.9 * Math.pow (4.0, ~0.25) * h
@@ -167,10 +167,65 @@ fun test_controller () =
           | D.Right _ => report ("controller: a scaled error of 4 is rejected", false)
     end
 
+(* ---- controllers with a history (step_controller) ---- *)
+
+fun histOf (D.Left {hist, ...}) = hist
+  | histOf (D.Right {hist, ...}) = hist
+fun hOf (D.Left {h, ...}) = h
+  | hOf (D.Right {h, ...}) = h
+
+fun test_history_controllers () =
+    let
+        val h = 0.001
+        val y = arr [0.0]
+        val fresh = D.Right {h = h, cst = h, r = 0.0, tevent = Real.posInf, hist = D.NoHistory}
+        val step = fn (es, prev) => D.step_control (1E~6, 1E~3) (h, y, [], arr [es], prev)
+        val () = D.step_controller := D.pi_controller 4
+        (* an accepted step from a fresh history *)
+        val a = step (0.5, fresh)
+        val facA = Real.min (10.0, Real.max (0.2, 0.9 * (Math.pow (0.5, ~ (0.7 / 5.0)) * Math.pow (1.0, 0.4 / 5.0))))
+        val () = report ("pi: accepted step proposes h * clip(0.9 err^-alpha), h' = " ^ Real.toString (hOf a),
+                         (case a of D.Right _ => true | _ => false) andalso Real.== (hOf a, h * facA))
+        val () = report ("pi: the history records the accepted error",
+                         case histOf a of D.PIHistory {err_prev, after_reject} =>
+                                          Real.== (err_prev, 0.5) andalso not after_reject
+                                        | _ => false)
+        (* a rejected step: the factor is capped at 1, the history marks it *)
+        val b = step (4.0, a)
+        val () = report ("pi: rejected step never grows, h' = " ^ Real.toString (hOf b),
+                         (case b of D.Left _ => true | _ => false) andalso hOf b < h)
+        val () = report ("pi: the history marks the rejection and keeps err_prev",
+                         case histOf b of D.PIHistory {err_prev, after_reject} =>
+                                          Real.== (err_prev, 0.5) andalso after_reject
+                                        | _ => false)
+        (* a digital filter: after a rejection, the accepted step does not grow *)
+        val () = D.step_controller := D.filter_controller (4, "h211b")
+        val c = step (2.0, fresh)
+        val d = step (1E~6, c)
+        val () = report ("h211b: the step after a rejection does not grow, h' = " ^ Real.toString (hOf d),
+                         (case d of D.Right _ => true | _ => false) andalso hOf d <= h)
+        val e = step (1E~6, d)
+        val () = report ("h211b: a later accepted step with a small error grows, h' = " ^ Real.toString (hOf e),
+                         hOf e > h)
+        val () = report ("h211b: the history holds the last two accepted steps",
+                         case histOf e of D.FilterHistory {c1, c2, after_reject, ...} =>
+                                          c1 > 1.0 andalso c2 > 1.0 andalso not after_reject
+                                        | _ => false)
+        (* an event clears the history *)
+        val f = D.controller_update_event (e, arr [1.0], arr [~1.0])
+        val () = report ("controller_update_event: the history starts afresh",
+                         case histOf f of D.NoHistory => true | _ => false)
+        val () = report ("unknown filter name raises Fail",
+                         (D.filter_controller (4, "nonesuch"); false) handle Fail _ => true)
+    in
+        D.step_controller := D.RclController
+    end
+
 val () = test_thr2 ()
 val () = test_posdetect ()
 val () = test_fixthr ()
 val () = test_controller ()
+val () = test_history_controllers ()
 
 val () = print ("\n" ^ Int.toString (!total) ^ " cases, "
                 ^ Int.toString (!total - !failures) ^ " passed, "

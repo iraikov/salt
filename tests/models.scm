@@ -517,7 +517,32 @@
      ))
   )
 
+;; Leaky integrate-and-fire neuron with a sinusoidal input current: a
+;; right-hand side that depends on t.
+(define forced
+  (parse
+   `(
+     (define Isyn = parameter 20.0)
+     (define Iamp = parameter 10.0)
+     (define omega = parameter 0.5)
+     (define gL   = parameter 0.2)
+     (define vL   = parameter -70.0)
+     (define C    = parameter 1.0)
+     (define theta  = parameter 25.0)
+     (define vreset = parameter -65.0)
+
+     (define v = unknown vreset)
+
+     ((der(v)) = ( ((- gL) * (v - vL)) + Isyn + (Iamp * sin(omega * t))) / C)
+
+     (event (v - theta)
+            ((v := vreset))
+            )
+     )
+   ))
+
 ;; Every model above, by name.
 (define test-models
   `((vdp . ,vdp) (iaf . ,iaf) (iafrefr . ,iafrefr) (izhfs . ,izhfs) (iafdelta . ,iafdelta)
-    (iafalpha . ,iafalpha) (ml . ,ml) (adex . ,adex) (hr . ,hr) (wb . ,wb) (pr . ,pr)))
+    (iafalpha . ,iafalpha) (ml . ,ml) (adex . ,adex) (hr . ,hr) (wb . ,wb) (pr . ,pr)
+    (forced . ,forced)))

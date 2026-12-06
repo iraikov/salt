@@ -48,6 +48,10 @@ argument tuple as `Dynamics.integral (Model.odefun (p,fld), ...)`.
 
 ## Reproducing
 
+`generate_models.scm` also writes `{vdp,iaf,iafrefr}_fdp.sml`, the same
+models with the floating-point DOPRI5 stepper (`solver: 'fdp`); the ode egg's
+`tests/oracle/dynamics-traj-options.sml` uses them.
+
 ```bash
 # from the repo root
 /home/igr/bin/chicken6/bin/csi -s mlton-check/generate_models.scm

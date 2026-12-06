@@ -82,7 +82,7 @@ the argument list of each kind of kernel is given by `kernel-abi`.
 ### Compiling and simulating (module salt-crunch)
 
 ```
-compile-model :: NAME * MODEL [backend: compiled | interpreted] [tab: TABLEAU] -> COMPILED-MODEL
+compile-model :: NAME * MODEL [backend: compiled | interpreted] [tab: TABLEAU] [stepper-kernel: rcl | float] -> COMPILED-MODEL
 ```
 
 Generates the kernels of a parsed model as a CRUNCH unit and describes
@@ -96,10 +96,15 @@ loads it.  Compiled libraries are kept in the ode egg's cache directory
 `ode-crunch-cache-directory`), named after a hash of their source, so a
 later process loads them without compiling.  When the compiler fails or
 is missing, the same code is evaluated by the Scheme interpreter
-instead, with a warning.
+instead, with a warning.  The stepper uses the arithmetic of ode's
+`'rcl` kernel by default (rational coefficient lists), or of its
+`'float` kernel with `stepper-kernel: 'float` (floating-point
+coefficients).  Both reuse stages between steps in the same way, and
+the module holds the compiled driver for either.
 
 ```
-salt-simulate :: COMPILED-MODEL * TMAX [driver: compiled | phase-cycle | solver] [stepper: compiled | scheme] ...
+salt-simulate :: COMPILED-MODEL * TMAX [driver: compiled | phase-cycle | solver] [stepper: compiled | scheme]
+                 [kernel: rcl | float] [controller: rcl | pi | i | FILTER] ...
 ```
 
 Simulates the model with salt's event semantics (adaptive DOPRI5
@@ -111,19 +116,39 @@ step scheduler in Scheme (the ode egg's phase-cycle driver, with the
 compiled stepper, or with the ode egg's Scheme stepper given
 `stepper: 'scheme`); all three give the same trajectory bit for bit.
 `driver: 'solver` uses event location in ode's general solver
-instead.  `on-state` receives every state and its step scheduler;
+instead.
+
+`kernel:` and `controller:` select the stepper arithmetic and the
+step-size controller of the phase-cycle engine (ode's
+`make-phase-cycle-engine`): the `'rcl` or `'float` kernel, and the
+default integral controller (`'rcl`), the PI or I controller, or one
+of Soderlind's digital filters by name (such as `'h211b`), whose error
+history is part of every state.  The compiled driver runs either
+kernel (the one the model was compiled for) with the default
+controller; other choices run on the phase-cycle driver, with the
+compiled stepper when the model was compiled for that kernel.  `on-state` receives every state and its step scheduler;
 `hybrid-state-ref` reads a state's fields (with the compiled driver,
 the recycled buffers `ynext`, `yrsp` and `enext` read as `#f`).
 
 ### Standard ML backend (optional)
 
 ```
-codegen-ODE/ML
+codegen-ODE/ML :: NAME * SIM [solver: rkdp | fdp | rkoz3 | rkoz4 | rkoz5] [controller: rcl | pi | i | FILTER] ...
 ```    
 
 Given a simulation runtime representation, creates a code
 representation aimed at ODE solvers in the Standard ML language, for
-the MLton-based runtime in `sml-lib`.  This backend is kept as a
+the MLton-based runtime in `sml-lib`.  `solver: 'rkdp` (the default)
+steps with DOPRI5 in rational coefficient list arithmetic
+(`sml-lib/rk/rk.sml`), and `solver: 'fdp` with DOPRI5 in floating-point
+arithmetic (`sml-lib/rk/frk.sml`); both reuse stages between steps, as
+ode's phase-cycle engine does.  The C stepper (`csysname:`) evaluates
+every stage of every step.  `controller:` selects the
+step-size controller of the `dynamics.sml` driver, as
+`Model.stepcontroller`: the default integral controller, the PI or I
+controller, or a digital filter (with DOPRI5 only).  Each choice
+computes the same values as the corresponding kernel and controller of
+ode's phase-cycle engine.  This backend is kept as a
 reference: `mlton-check/` compares it with the step-scheduler printed
 to SML.  It is not used by the default code path or by the tests.
 

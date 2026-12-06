@@ -94,6 +94,7 @@
                 (prefix wl-pprint wl:)
                 ode-crunch
                 ode-step-scheduler
+                (only ode-control filter-names)
 		)
 
 

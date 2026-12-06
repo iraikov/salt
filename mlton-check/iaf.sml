@@ -16,8 +16,9 @@ structure ModelPrelude = ModelPreludeFn(val n = n
                                         val nregime = nregime
                                         val ndsc = ndsc)
 open ModelPrelude
+val stepcontroller = Dynamics.RclController
 val make_stepper = make_stepper_rkdp
-val make_regime_stepper = make_stepper_rkdp
+fun make_regime_stepper deriv = make_regime_stepper_rkdp (deriv, fn (clos: {p: real array, fld: real array, d: real array, r: bool array, ext: real array, extev: real array}) => (#d clos, #r clos))
 val interpfun = interp_cerkdp
 val paramfun = (make_real_initial(6,(fn (p_out) => ((setindex (p_out, 5, ~65.0)); (setindex (p_out, 4, 25.0)); (setindex (p_out, 3, 1.0)); (setindex (p_out, 2, ~70.0)); (setindex (p_out, 1, 0.2)); (setindex (p_out, 0, 20.0)); p_out))))
 

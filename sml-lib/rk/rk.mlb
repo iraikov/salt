@@ -4,8 +4,8 @@ $(SML_LIB)/basis/basis.mlb
 
 local
 	rk.sml
+	frk.sml
 in
 	functor RungeKuttaFn
+	structure FloatRungeKutta
 end
-
-

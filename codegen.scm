@@ -1504,7 +1504,39 @@
 	 ))
 
 
-(define (codegen-ODE/ML name sim #!key (out (current-output-port)) (mod #t) (libs '()) (solver 'rkdp) (csysname #f))
+(define ml-solvers '(rkdp fdp rkoz3 rkoz4 rkoz5))
+
+;; The SML expression of the step-size controller controller of the
+;; dynamics driver, for error estimates of order q: 'rcl (the driver's
+;; default controller), 'pi, 'i, or the name of a digital filter of the
+;; ode egg's ode-control (filter-names).
+(define (controller->ML controller q)
+  (cond ((eq? controller 'rcl) "Dynamics.RclController")
+        ((eq? controller 'pi) (sprintf "Dynamics.pi_controller ~A" q))
+        ((eq? controller 'i) (sprintf "Dynamics.i_controller ~A" q))
+        ((memq controller (filter-names)) (sprintf "Dynamics.filter_controller (~A, \"~A\")" q controller))
+        (else (error 'codegen-ODE/ML "controller must be 'rcl, 'pi, 'i or a filter name" controller))))
+
+;; SML code for the model sim, as structure Model.
+;;
+;;   solver      the stepper: 'rkdp (DOPRI5 in rational coefficient list
+;;               arithmetic, the default), 'fdp (DOPRI5 with
+;;               floating-point coefficients), 'rkoz3, 'rkoz4 or 'rkoz5;
+;;               each reuses stages between steps.
+;;   controller  the step-size controller, as Model.stepcontroller:
+;;               'rcl (the default), or 'pi, 'i or a digital filter name
+;;               (with 'rkdp or 'fdp only).
+;;   csysname    the name of the C right-hand side, for the C stepper
+;;               (DOPRI5, every stage evaluated) in place of solver.
+(define (codegen-ODE/ML name sim #!key (out (current-output-port)) (mod #t) (libs '()) (solver 'rkdp)
+                        (controller 'rcl) (csysname #f))
+
+    (unless (memq solver ml-solvers)
+      (error 'codegen-ODE/ML "unknown solver" solver ml-solvers))
+    (when (and csysname (not (eq? solver 'rkdp)))
+      (error 'codegen-ODE/ML "the C stepper is DOPRI5; use solver 'rkdp with csysname" solver))
+    (unless (or (eq? controller 'rcl) (memq solver '(rkdp fdp)))
+      (error 'codegen-ODE/ML "the PI and filter controllers need solver 'rkdp or 'fdp" solver controller))
 
     (let ((sysdefs (codegen-ODE sim libs: libs)))
 
@@ -1529,7 +1561,7 @@
               ))
        out)
 
-      (if mod (print-fragments (prelude/ML libs: libs solver: solver csysname: csysname) out))
+      (if mod (print-fragments (prelude/ML libs: libs solver: solver controller: controller csysname: csysname) out))
       
       (print-fragments
        (map (match-lambda
@@ -1550,7 +1582,7 @@
       ))
 
 
-(define (prelude/ML  #!key (csysname #f) (solver 'rkdp) (libs '()))
+(define (prelude/ML  #!key (csysname #f) (solver 'rkdp) (controller 'rcl) (libs '()))
 `(
 #<<EOF
 structure ModelPrelude = ModelPreludeFn(val n = n
@@ -1561,20 +1593,20 @@ open ModelPrelude
 
 EOF
 
+(,(sprintf "val stepcontroller = ~A" (controller->ML controller 4)) ,nll)
+
 ,@(if (not csysname)
- (case solver
-   ((rkdp rkoz3 rkoz4 rkoz5)
-    `(
-      (,(sprintf "val make_stepper = make_stepper_~A" solver) ,nll)
-      (,(sprintf "val make_regime_stepper = make_stepper_~A" solver) ,nll)
-      (,(sprintf "val interpfun = interp_ce~A" solver) ,nll)
-      ))
-   (else `(("val make_stepper = make_stepper_rkdp" ,nll)
-           ("val make_regime_stepper = make_stepper_rkdp" ,nll)
-           ("val interpfun = interp_cerkdp" ,nll)
-           ))
-   )
-'())
+  (let ((regime-stepper
+         (lambda (solver)
+           `("fun make_regime_stepper deriv = make_regime_stepper_" ,(symbol->string solver) " (deriv, fn (clos: "
+             ,(if (member 'random libs)
+                  "{p: real array, fld: real array, d: real array, r: bool array, ext: real array, extev: real array, rs: RandomMTZig.state, rszt: RandomMTZig.zt}"
+                  "{p: real array, fld: real array, d: real array, r: bool array, ext: real array, extev: real array}")
+             ") => (#d clos, #r clos))" ,nll))))
+    `((,(sprintf "val make_stepper = make_stepper_~A" solver) ,nll)
+      ,(regime-stepper solver)
+      (,(if (eq? solver 'fdp) "val interpfun = interp_fdp" (sprintf "val interpfun = interp_ce~A" solver)) ,nll)))
+  '())
 
 ,@(if csysname
       `(("open CRungeKutta" ,nll)

@@ -40,14 +40,14 @@ fun loop (s, n) =
 
 val () = print "-- ContState, y' = -y, h0 = 0.5 --\n"
 val () = loop (D.ContState (0.0, 0.0, Array.fromList [1.0], ext, ext, Array.fromList [1.0],
-                            D.Right {h = 0.5, cst = 0.5, r = 0.0, tevent = Real.posInf}), 4)
+                            D.Right {h = 0.5, cst = 0.5, r = 0.0, tevent = Real.posInf, hist = D.NoHistory}), 4)
 
 (* Tolerances seen through adaptive_stepper and adaptive_regime_stepper. *)
 val _ = D.adaptive_stepper (fn (ext, extev, h, abstol, reltol, x, y, yout) => heun (h, abstol, reltol, y, yout))
                            (ext, ext, 0.01, 0.0, Array.fromList [1.0], Array.fromList [1.0],
-                            D.Right {h = 0.01, cst = 0.01, r = 0.0, tevent = Real.posInf})
+                            D.Right {h = 0.01, cst = 0.01, r = 0.0, tevent = Real.posInf, hist = D.NoHistory})
 val () = print ("adaptive_stepper:        abstol = " ^ Real.toString (#1 (!seen)) ^ " reltol = " ^ Real.toString (#2 (!seen)) ^ "\n")
 val _ = D.adaptive_regime_stepper (fn (d, r, ext, extev, h, abstol, reltol, x, y, yout) => heun (h, abstol, reltol, y, yout))
                            (ext, Array.fromList [true], ext, ext, 0.01, 0.0, Array.fromList [1.0], Array.fromList [1.0],
-                            D.Right {h = 0.01, cst = 0.01, r = 0.0, tevent = Real.posInf})
+                            D.Right {h = 0.01, cst = 0.01, r = 0.0, tevent = Real.posInf, hist = D.NoHistory})
 val () = print ("adaptive_regime_stepper: abstol = " ^ Real.toString (#1 (!seen)) ^ " reltol = " ^ Real.toString (#2 (!seen)) ^ "\n")

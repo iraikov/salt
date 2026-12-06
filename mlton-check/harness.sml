@@ -15,7 +15,7 @@ local
         Dynamics.ContState (0.0, 0.0, initfun (p, fld) (make_real_state n),
                              initextfun (p, fld) (), initextevfun (p, fld) (),
                              initfun (p, fld) (make_real_state n),
-                             Dynamics.Right {h = h0, cst = h0, r = 0.0, tevent = Real.posInf})
+                             Dynamics.Right {h = h0, cst = h0, r = 0.0, tevent = Real.posInf, hist = Dynamics.NoHistory})
     val fOracle = Dynamics.integral (odefun (p, fld), interpfun, NONE, NONE, NONE, NONE, NONE)
     val fGen    = vdp_integral (odefun (p, fld), interpfun, NONE, NONE, NONE, NONE, NONE)
     val sOracle = iterate (fOracle, buildInitial (), nsteps)
@@ -46,7 +46,7 @@ local
                                   initfun (p, fld) (make_real_state n),
                                   initfun (p, fld) (make_real_state n),
                                   icf (make_real_state nev),
-                                  Dynamics.Right {h = h0, cst = h0, r = 0.0, tevent = Real.posInf},
+                                  Dynamics.Right {h = h0, cst = h0, r = 0.0, tevent = Real.posInf, hist = Dynamics.NoHistory},
                                   Dynamics.RootBefore)
           | NONE => raise Fail "iaf: expected initcondfun"
     val fcondOpt = case condfun of SOME f => SOME (f (p, fld)) | NONE => NONE
@@ -84,7 +84,7 @@ local
                                    initfun (p, fld) (make_real_state n),
                                    initfun (p, fld) (make_real_state n),
                                    icf (make_real_state nev),
-                                   Dynamics.Right {h = h0, cst = h0, r = 0.0, tevent = Real.posInf},
+                                   Dynamics.Right {h = h0, cst = h0, r = 0.0, tevent = Real.posInf, hist = Dynamics.NoHistory},
                                    Dynamics.RootBefore)
           | _ => raise Fail "iafrefr: expected initcondfun/dinitfun/initregfun"
     val fcondOpt = case condfun of SOME f => SOME (f (p, fld)) | NONE => NONE

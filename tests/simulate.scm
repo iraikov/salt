@@ -59,7 +59,8 @@
 
 (define simulation-times
   '((vdp . 20.0) (iaf . 100.0) (iafrefr . 100.0) (izhfs . 100.0) (iafdelta . 50.0)
-    (iafalpha . 50.0) (ml . 100.0) (adex . 100.0) (hr . 100.0) (wb . 50.0) (pr . 50.0)))
+    (iafalpha . 50.0) (ml . 100.0) (adex . 100.0) (hr . 100.0) (wb . 50.0) (pr . 50.0)
+    (forced . 100.0)))
 
 (test-group "compiled and interpreted kernels simulate alike"
   (for-each
@@ -144,5 +145,69 @@
                  (f64vector-ref dy vi)))))
     (test-assert "iafalpha: dv/dt depends on the synaptic state"
                  (not (= (dv 0.0) (dv 0.5))))))
+
+(test-group "phase-cycle engine: float kernel and controllers"
+  ;; the compiled 'float stepper and ode-erk's Scheme 'float stepper give
+  ;; the same trajectories bit for bit, with each controller
+  (for-each
+   (lambda (name)
+     (let ((cm (compile-model name (alist-ref name test-models) stepper-kernel: 'float
+                              cache-directory: kernel-cache))
+           (tmax (alist-ref name simulation-times)))
+       (for-each
+        (lambda (controller)
+          (let ((a (trajectory cm tmax kernel: 'float controller: controller))
+                (b (trajectory cm tmax kernel: 'float controller: controller stepper: 'scheme)))
+            (test-assert (format "~a, ~a controller: ~a states, compiled and Scheme float steppers bit for bit"
+                                 name controller (length a))
+                         (and (> (length a) 10) (>= (car (last a)) tmax) (equal? a b)))))
+        '(rcl pi h211b))))
+   '(iaf iafrefr izhfs pr forced))
+  ;; the compiled driver with the 'float kernel equals the Scheme
+  ;; phase-cycle driver with the compiled float stepper, field by field
+  (for-each
+   (lambda (entry)
+     (let* ((name (car entry))
+            (cm (compile-model name (cdr entry) stepper-kernel: 'float cache-directory: kernel-cache))
+            (tmax (alist-ref name simulation-times))
+            (a (full-states cm tmax kernel: 'float))
+            (b (full-states cm tmax kernel: 'float driver: 'phase-cycle)))
+       (test-assert (format "~a, float kernel: the module holds the compiled driver" name)
+                    (procedure? (compiled-model-kernel cm 'driver)))
+       (test-assert (format "~a, float kernel: compiled driver equals the phase-cycle driver, ~a states"
+                            name (length a))
+                    (and (> (length a) 10) (equal? a b)))))
+   test-models)
+  ;; integrate-and-fire spike times k T with every combination
+  (let* ((T (* 5.0 (log 19.0)))
+         (cm (compile-model 'iaf iaf stepper-kernel: 'float cache-directory: kernel-cache)))
+    (for-each
+     (lambda (kernel)
+       (for-each
+        (lambda (controller)
+          (let* ((ts (spike-times cm 100.0 kernel: kernel controller: controller abstol: 1e-10 reltol: 1e-10))
+                 (err (fold (lambda (t k acc) (max acc (abs (- t (* (+ k 1) T))))) 0.0 ts (iota (length ts)))))
+            (test-assert (format "iaf, ~a kernel, ~a controller: ~a spikes, max error ~a" kernel controller
+                                 (length ts) err)
+                         (and (= (length ts) 6) (< err 1e-7)))))
+        '(rcl pi i h312pid)))
+     '(rcl float)))
+  ;; SML code generation: the stepper and controller of the model
+  (let* ((sim (simcreate (elaborate iafrefr)))
+         (sml (lambda opts
+                (call-with-output-string (lambda (p) (apply codegen-ODE/ML 'iafrefr sim out: p opts))))))
+    (test-assert "codegen-ODE/ML: the default controller is the rcl controller"
+                 (substring-index "val stepcontroller = Dynamics.RclController" (sml)))
+    (test-assert "codegen-ODE/ML: solver 'fdp selects the floating-point DOPRI5 stepper and interpolant"
+                 (let ((s (sml solver: 'fdp)))
+                   (and (substring-index "make_stepper_fdp" s) (substring-index "make_regime_stepper_fdp" s)
+                        (substring-index "interp_fdp" s))))
+    (test-assert "codegen-ODE/ML: a filter controller"
+                 (substring-index "Dynamics.filter_controller (4, \"h211b\")"
+                                  (sml solver: 'fdp controller: 'h211b)))
+    (test-assert "codegen-ODE/ML: the PI controller needs DOPRI5"
+                 (condition-case (begin (sml solver: 'rkoz3 controller: 'pi) #f) ((exn) #t)))
+    (test-assert "codegen-ODE/ML: unknown solver"
+                 (condition-case (begin (sml solver: 'nonesuch) #f) ((exn) #t)))))
 
 (delete-directory kernel-cache #t)

@@ -1,0 +1,7 @@
+(* Standalone build for frktest.sml. *)
+
+$(SML_LIB)/basis/basis.mlb
+
+rk.mlb
+
+frktest.sml
